@@ -1,0 +1,641 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TrueLogic contract, version 1",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/request"
+    },
+    {
+      "$ref": "#/$defs/response"
+    }
+  ],
+  "$defs": {
+    "formula": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "op",
+            "name"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "op": {
+              "enum": [
+                "atom"
+              ]
+            },
+            "name": {
+              "type": "string",
+              "pattern": "^[a-z][0-9]*$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "op"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "op": {
+              "enum": [
+                "top",
+                "bottom"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "op": {
+              "enum": [
+                "not",
+                "box",
+                "diamond"
+              ]
+            },
+            "args": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 1,
+              "items": {
+                "$ref": "#/$defs/formula"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "op": {
+              "enum": [
+                "and",
+                "or",
+                "imp",
+                "iff"
+              ]
+            },
+            "args": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": {
+                "$ref": "#/$defs/formula"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "op",
+            "name",
+            "args"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "op": {
+              "enum": [
+                "pred"
+              ]
+            },
+            "name": {
+              "type": "string",
+              "pattern": "^[A-Z][0-9]*$"
+            },
+            "args": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 9,
+              "items": {
+                "$ref": "#/$defs/term"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "op": {
+              "enum": [
+                "eq"
+              ]
+            },
+            "args": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": {
+                "$ref": "#/$defs/term"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "op",
+            "args"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "op": {
+              "enum": [
+                "forall",
+                "exists"
+              ]
+            },
+            "args": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "prefixItems": [
+                {
+                  "$ref": "#/$defs/variable"
+                },
+                {
+                  "$ref": "#/$defs/formula"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "request": {
+      "type": "object",
+      "required": [
+        "v",
+        "id",
+        "logic",
+        "premises",
+        "conclusion"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "enum": [
+            1
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "logic": {
+          "type": "string"
+        },
+        "premises": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "formula"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "formula": {
+                "$ref": "#/$defs/formula"
+              }
+            }
+          }
+        },
+        "conclusion": {
+          "$ref": "#/$defs/formula"
+        }
+      }
+    },
+    "response": {
+      "type": "object",
+      "required": [
+        "v",
+        "id",
+        "status",
+        "warnings"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "enum": [
+            1
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "valid",
+            "invalid",
+            "unknown",
+            "error"
+          ]
+        },
+        "countermodel": {
+          "type": "object",
+          "additionalProperties": {
+            "enum": [true, false, "neither", "both"]
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "conflict": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "needless": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "table": {
+          "type": "object",
+          "required": [
+            "heads",
+            "columns"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "heads": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/formula"
+              }
+            },
+            "columns": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[TFNB]+$"
+              }
+            }
+          }
+        },
+        "proof": {
+          "$ref": "#/$defs/proof"
+        },
+        "error": {
+          "enum": [
+            "bad-request",
+            "unknown-logic",
+            "internal"
+          ]
+        },
+        "structure": {
+          "type": "object",
+          "required": [
+            "domain",
+            "constants",
+            "predicates"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "domain": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "constants": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "predicates": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "middle": {
+              "type": "object",
+              "required": [
+                "value",
+                "predicates"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "value": {
+                  "enum": [
+                    "neither",
+                    "both"
+                  ]
+                },
+                "predicates": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "worlds": {
+          "type": "object",
+          "required": [
+            "frame",
+            "names",
+            "access",
+            "facts"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "frame": {
+              "enum": [
+                "k",
+                "t",
+                "s4",
+                "s5",
+                "intuitionistic"
+              ]
+            },
+            "names": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "access": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              }
+            },
+            "facts": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "venn": {
+          "type": "object",
+          "required": [
+            "predicates",
+            "empty",
+            "some",
+            "constants"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "predicates": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "empty": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            },
+            "some": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              }
+            },
+            "constants": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "proof": {
+      "type": "object",
+      "required": [
+        "rule",
+        "formulas",
+        "from",
+        "closed",
+        "children"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "rule": {
+          "type": "string"
+        },
+        "formulas": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/formula"
+          }
+        },
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "signs": {
+          "type": "array",
+          "items": {
+            "type": "boolean"
+          }
+        },
+        "worlds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "from": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "closed": {
+          "type": "boolean"
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/proof"
+          }
+        }
+      }
+    },
+    "variable": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "op",
+            "name"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "op": {
+              "enum": [
+                "var"
+              ]
+            },
+            "name": {
+              "type": "string",
+              "pattern": "^[v-z][0-9]*$"
+            }
+          }
+        }
+      ]
+    },
+    "term": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "op",
+            "name"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "op": {
+              "enum": [
+                "var"
+              ]
+            },
+            "name": {
+              "type": "string",
+              "pattern": "^[v-z][0-9]*$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "op",
+            "name"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "op": {
+              "enum": [
+                "const"
+              ]
+            },
+            "name": {
+              "type": "string",
+              "pattern": "^[a-u][0-9]*$"
+            }
+          }
+        }
+      ]
+    },
+    "wording": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "is": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "plural": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "are": {
+          "type": "string",
+          "maxLength": 100
+        }
+      }
+    },
+    "meanings": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "$ref": "#/$defs/wording"
+        }
+      }
+    },
+    "labels": {
+      "type": "array",
+      "maxItems": 1000,
+      "items": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string",
+          "maxLength": 100
+        }
+      }
+    },
+    "names": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "atom": {
+          "$ref": "#/$defs/meanings"
+        },
+        "const": {
+          "$ref": "#/$defs/meanings"
+        },
+        "pred": {
+          "$ref": "#/$defs/meanings"
+        }
+      }
+    }
+  }
+}

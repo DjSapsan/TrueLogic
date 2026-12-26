@@ -1,0 +1,50 @@
+import { expect, test } from 'vitest'
+import { NEW, page, shows, tile, type, verdict } from './app'
+
+const flat = async (text: Promise<string>) => (await text).replace(/\s+/g, ' ').trim()
+const use = (id: string) => page.getByLabel('Logic').selectOption(id)
+const says = (text: string) => expect.poll(() => flat(verdict().innerText())).toBe(text)
+const view = (name: string) => page.getByRole('button', { name }).click()
+const region = (name: string) => page.getByRole('region', { name })
+
+test('what is necessary is true in T, not in K, whose worlds are drawn', async () => {
+  await use('modal-k')
+  await tile('□').click()
+  await type('p -> p', 'Enter')
+  await shows('□(p→p)')
+  await says('✓ valid')
+  await page.getByRole('button', { name: 'Clear conclusion' }).click()
+  await type('p', NEW, '[]p', 'Enter', 'Enter')
+  await shows('□p', 'p')
+  await says('✗ invalid')
+  await view('possible worlds')
+  expect(await region('possible worlds').locator('svg').getAttribute('aria-label')).toBe('w1: true ∅, sees ∅.')
+  await view('steps')
+  expect(await flat(region('steps').innerText())).toBe('At w1 the premises are true, the conclusion is not: P1 w1: □p = true ∴ w1: p = false')
+  await use('modal-t')
+  await says('✓ valid')
+  expect(await flat(region('steps').innerText())).toContain('w1: □p')
+  await page.reload()
+  await says('✓ valid')
+})
+
+test('a modal formula stays in modal logics', async () => {
+  await type('[]p')
+  await expect.poll(() => page.locator('.problem').allInnerTexts()).toEqual(['needs modal logic'])
+  await use('modal-s4')
+  await shows('□p')
+  for (const id of ['classical-propositional', 'classical-first-order', 'lp-propositional', 'intuitionistic-propositional'])
+    expect(await page.locator(`option[value=${id}]`).isDisabled()).toBe(true)
+  expect(await page.locator('option[value=modal-s5]').isDisabled()).toBe(false)
+})
+
+test('excluded middle fails intuitionistically at a world that may still come to know', async () => {
+  await use('intuitionistic-propositional')
+  await type('p | ~p', 'Enter')
+  await says('✗ invalid')
+  expect(await page.locator('.note').first().innerText()).toContain('valid in classical logic')
+  expect(await page.locator('.laws .card').count()).toBe(2)
+  await view('possible worlds')
+  expect(await region('possible worlds').locator('svg').getAttribute('aria-label')).toBe('w1: true ∅, sees w1, w2. w2: true p, sees w2.')
+  expect(await region('possible worlds').locator('.arrow').count()).toBe(1)
+})

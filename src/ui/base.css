@@ -1,0 +1,158 @@
+:root {
+  --bg: #111214;
+  --raised: #1b1d21;
+  --fg: #e6e6e6;
+  --dim: #9599a3;
+  --line: #363a43;
+  --face: rgb(255 255 255 / 4%);
+  --accent: #8ab4ff;
+  --ok: #5fd38a;
+  --bad: #ff8078;
+  --warn: #ffc35c;
+  --tile: 38px;
+  --bar: 62px;
+  color-scheme: dark;
+  background: var(--bg);
+  color: var(--fg);
+  font:
+    20px/1.4 system-ui,
+    sans-serif;
+  scrollbar-color: var(--line) transparent;
+  scroll-padding: calc(var(--bar) + 10px) 0 10px;
+}
+
+body,
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+h2,
+h3 {
+  font-size: 18px;
+  font-weight: normal;
+}
+small {
+  color: var(--dim);
+  font-size: 15px;
+}
+
+button,
+select,
+input,
+.button {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--face);
+  color: inherit;
+  font: inherit;
+  transition:
+    border-color 0.12s,
+    background-color 0.12s,
+    color 0.12s;
+}
+select,
+input {
+  background: rgb(0 0 0 / 25%);
+}
+/* a translucent one makes the list of options grey */
+select {
+  background: var(--bg);
+}
+option {
+  background: var(--raised);
+  color: var(--fg);
+}
+option:disabled {
+  color: #5c616b;
+}
+button,
+select,
+summary,
+.button {
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+button[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+@media (hover: hover) {
+  button:not(:disabled, [aria-pressed='true']):hover,
+  select:hover,
+  .button:hover {
+    border-color: var(--dim);
+  }
+}
+:focus-visible,
+.button:focus-within {
+  outline: 2px solid var(--accent);
+}
+
+/* a button that is only a picture */
+.icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--tile);
+  height: var(--tile);
+  padding: 0;
+  color: var(--dim);
+}
+.quiet {
+  border-color: transparent;
+  background: none;
+}
+.icon svg {
+  width: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* stays reachable by keyboard */
+[type='file'] {
+  position: absolute;
+  width: 1px;
+  padding: 0;
+  opacity: 0;
+}
+
+.dim {
+  color: var(--dim);
+}
+.warn {
+  color: var(--warn);
+}
+[role='alert'] {
+  color: var(--bad);
+  font-size: 16px;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --tile: 42px;
+  }
+}
+@media (max-width: 720px) {
+  :root {
+    --tile: 38px;
+    --bar: 52px;
+    font-size: 18px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
