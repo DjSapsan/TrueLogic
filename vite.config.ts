@@ -20,6 +20,7 @@ const csp: Plugin = {
 }
 
 export default defineConfig({
+  base: './',
   plugins: [svelte(), csp],
   build: { assetsInlineLimit: 0 },
   test: { testTimeout: 20_000 },
