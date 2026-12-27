@@ -60,19 +60,48 @@ export function arrange(sizes: { width: number; height: number }[], list: number
   return { boxes, width, height: y - ROW + EDGE, rows }
 }
 
-/** An arrow from the edge of one box to the edge of another; `bend` sideways, so that two between the same boxes stay apart. */
-export function curve(from: Box, to: Box, bend: number): string {
-  if (from === to) {
-    const [x, y] = [from.x + from.width / 2, from.y]
-    return `M ${x} ${y - 8} C ${x + 30} ${y - 24}, ${x + 30} ${y + 24}, ${x + 2} ${y + 9}`
-  }
+/** Start, control point and end of an arrow from the edge of one box to the edge of another; `bend` sideways. */
+function curve(from: Box, to: Box, bend: number): number[] {
   const [dx, dy] = [to.x - from.x, to.y - from.y]
   const length = Math.hypot(dx, dy)
   const [cx, cy] = [(from.x + to.x) / 2 - (dy / length) * bend, (from.y + to.y) / 2 + (dx / length) * bend]
   const border = (box: Box, gap: number) => {
     const [ux, uy] = [cx - box.x, cy - box.y]
     const scale = Math.min((box.width / 2 + gap) / Math.abs(ux), (box.height / 2 + gap) / Math.abs(uy))
-    return `${(box.x + ux * scale).toFixed(1)} ${(box.y + uy * scale).toFixed(1)}`
+    return [box.x + ux * scale, box.y + uy * scale]
   }
-  return `M ${border(from, 0)} Q ${cx.toFixed(1)} ${cy.toFixed(1)}, ${border(to, 3)}`
+  return [...border(from, 0), cx, cy, ...border(to, 3)]
+}
+const places = Array.from({ length: 21 }, (_, i) => i / 20)
+const along = (c: number[], axis: 0 | 1) => places.map((t) => (1 - t) ** 2 * c[axis]! + 2 * t * (1 - t) * c[axis + 2]! + t * t * c[axis + 4]!)
+
+const MOST = 400
+/** The arrows, bent so far that none runs behind a box between, and how far they reach to the sides. */
+export function draw(boxes: Box[], rows: number[], list: number[][]): { paths: string[]; left: number; right: number } {
+  let [left, right] = [0, 0]
+  const paths = list.map(([a, b]) => {
+    const [from, to] = [boxes[a!]!, boxes[b!]!]
+    if (a === b) {
+      const [x, y] = [from.x + from.width / 2, from.y]
+      return `M ${x} ${y - 8} C ${x + 30} ${y - 24}, ${x + 30} ${y + 24}, ${x + 2} ${y + 9}`
+    }
+    // two between the same boxes stay apart
+    const back = list.some(([c, d]) => c === b && d === a)
+    const least = !back && rows[b!]! - rows[a!]! === 1 ? 0 : 26
+    const clear = (c: number[]) => {
+      const [xs, ys] = [along(c, 0), along(c, 1)]
+      return boxes.every((box) => box === from || box === to || xs.every((x, i) => Math.abs(x - box.x) > box.width / 2 + 4 || Math.abs(ys[i]! - box.y) > box.height / 2 + 4))
+    }
+    let best = curve(from, to, least)
+    for (let bend = least; bend < MOST && !clear(best); bend += 10) {
+      const found = (back ? [bend] : [bend, -bend]).map((n) => curve(from, to, n)).find(clear)
+      if (found) best = found
+    }
+    const xs = along(best, 0)
+    left = Math.min(left, ...xs)
+    right = Math.max(right, ...xs)
+    const [x0, y0, x1, y1, x2, y2] = best.map((n) => n.toFixed(1))
+    return `M ${x0} ${y0} Q ${x1} ${y1}, ${x2} ${y2}`
+  })
+  return { paths, left, right }
 }

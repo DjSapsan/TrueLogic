@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { LIMITS, type Op } from '../contract'
+  import type { Op } from '../contract'
   import { t } from '../i18n/index.svelte'
   import Self from './Block.svelte'
   import type { Editor } from './editor.svelte'
@@ -63,7 +63,6 @@
     value={draft.text}
     {placeholder}
     size={Math.max(1, draft.text!.length)}
-    maxlength={LIMITS.chars}
     aria-label={t('slot')}
     aria-invalid={!!problem}
     title={problem && t(`parse.${problem.code}`, { char: problem.char })}

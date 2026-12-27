@@ -14,7 +14,6 @@ export interface Situation {
   chosen: number[]
 }
 
-const unique = (all: Formula[]) => [...new Map(all.map((f) => [key(f), f])).values()]
 const orders = <T>(items: T[]): T[][] => (items.length < 2 ? [items] : items.flatMap((item, i) => orders(items.toSpliced(i, 1)).map((rest) => [item, ...rest])))
 /** Exchanges a name, everywhere or only at one of its places. */
 const rename = (f: Formula, from: string, to: Term, only = -1): Formula => {
@@ -48,11 +47,16 @@ export class Suggestions {
     this.#chain = around(checked, depth)
     const known = constants(this.#all)
     this.names = [...new Set(known), ...(s.terms.firstOrder ? [unused('abcdefghijklmnopqrstu', this.#all)] : [])]
-    const closed = (f: Formula, names: string[]): Formula[] => {
-      if (f.op === 'forall' || f.op === 'exists') return [f, ...names.slice(0, 4).flatMap((name) => closed(instance(f.args[1], f.args[0].name, name), names))]
-      return [f, ...parts(f).flatMap((p) => closed(p, names))]
+    const names = (known.length ? this.names.slice(0, -1) : this.names).slice(0, 4)
+    const pool = new Map<string, Formula>()
+    const collect = (f: Formula) => {
+      if (pool.size >= 60 || pool.has(key(f))) return
+      pool.set(key(f), f)
+      if (f.op === 'forall' || f.op === 'exists') names.forEach((name) => collect(instance(f.args[1], f.args[0].name, name)))
+      else parts(f).forEach(collect)
     }
-    this.pool = unique([...(goal ? [goal] : []), ...premises].flatMap((f) => closed(f, known.length ? this.names.slice(0, -1) : this.names))).slice(0, 60)
+    for (const f of [...(goal ? [goal] : []), ...premises]) collect(f)
+    this.pool = [...pool.values()]
   }
 
   #fresh = () => this.names.at(-1)!
@@ -95,11 +99,19 @@ export class Suggestions {
         const last = end(s)
         return last === undefined ? [] : [{ from: [s.start, last], depth: s.depth }]
       })
-    /** Lines with this connective that can be cited: a chosen one, or any if none is chosen. */
-    const sources = (op: Formula['op'], where: number) =>
-      lines.flatMap((l, i) => (l.formula.op === op && this.#inScope(i, at(where)) && (chosen.includes(i) || !chosen.some((n) => lines[n]!.formula.op === op)) ? i : []))
+    /** Lines with this connective that can be cited: the chosen ones, or any if none is chosen. */
+    const sources = (op: Formula['op'], where: number) => {
+      const all = lines.flatMap((l, i) => (l.formula.op === op && this.#inScope(i, at(where)) ? i : []))
+      const mine = all.filter((i) => chosen.includes(i))
+      return mine.length ? mine : all
+    }
+    /** The chosen lines of a subproof, or else all. */
+    const endings = ({ start, ends }: { start: number; ends: number[] }) => {
+      const mine = ends.filter((n) => n !== start && chosen.includes(n))
+      return mine.length ? mine : ends
+    }
     if (rule === 'exists-elim')
-      return subproofs.flatMap((s) => sources('exists', s.depth).flatMap((d) => s.ends.slice(-3).map((e) => ({ from: [d, s.start, e], depth: s.depth }))))
+      return subproofs.flatMap((s) => sources('exists', s.depth).flatMap((d) => endings(s).map((e) => ({ from: [d, s.start, e], depth: s.depth })))).reverse()
     if (rule === 'or-elim') {
       const found: { from: number[]; depth: number }[] = []
       for (const where of [depth - 1, depth])
@@ -108,7 +120,7 @@ export class Suggestions {
           const cases = (f: Formula) => subproofs.filter((s) => same(lines[s.start]!.formula, f) && (s.depth === where || (s.depth === depth && checked[s.start]!.within.length === where + 1)))
           for (const p of cases(left))
             for (const q of cases(right))
-              for (const e of p.ends.slice(-20)) for (const g of q.ends.slice(-20)) if (same(lines[e]!.formula, lines[g]!.formula)) found.push({ from: [d, p.start, e, q.start, g], depth: where })
+              for (const e of endings(p).slice(-20)) for (const g of endings(q).slice(-20)) if (same(lines[e]!.formula, lines[g]!.formula)) found.push({ from: [d, p.start, e, q.start, g], depth: where })
         }
       return found.reverse()
     }
@@ -143,6 +155,8 @@ export class Suggestions {
         return a.op === 'imp' ? [both('iff', ...a.args)] : []
       case 'iff-elim':
         return a.op === 'iff' ? [both('imp', a.args[0], a.args[1]), both('imp', a.args[1], a.args[0])] : []
+      case 'top-intro':
+        return this.#all.some((f) => key(f).includes('"op":"top"')) ? [{ op: 'top' }] : []
       case 'ex-falso':
         return a.op === 'bottom' ? this.pool : []
       case 'double-negation':

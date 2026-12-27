@@ -21,6 +21,7 @@ export const RULES = {
   'not-elim': 2,
   'iff-intro': 2,
   'iff-elim': 1,
+  'top-intro': 0,
   'ex-falso': 1,
   'double-negation': 1,
   'modus-tollens': 2,
@@ -196,6 +197,8 @@ export function checkLine(line: Line, lines: Line[], checked: Checked[], premise
       return a.op === 'imp' && same(b, { op: 'imp', args: [a.args[1], a.args[0]] }) ? gives({ op: 'iff', args: a.args }) : fail('step')
     case 'iff-elim':
       return a.op === 'iff' ? gives({ op: 'imp', args: a.args }, { op: 'imp', args: [a.args[1], a.args[0]] }) : fail('step')
+    case 'top-intro':
+      return gives({ op: 'top' })
     case 'ex-falso':
       return a.op === 'bottom' ? ok(needs) : fail('step')
     case 'double-negation':

@@ -1,7 +1,10 @@
 import { expect, test } from 'vitest'
 import { isFirstOrder, LIMITS, matches, parts, schema, type Formula, type Proof, type Request, type Response, type Term } from '../contract'
 import { syntax } from '../syntax'
+import { derive } from './derive'
+import { interner } from './intern'
 import { logics } from './logics'
+import { enough } from './models'
 import { satisfy } from './sat'
 import { solve } from './solve'
 
@@ -255,32 +258,35 @@ function checkProof({ proof, conflict }: Response, { premises, conclusion }: Req
   else checkDerivation(proof!, premises, conflict ? { op: 'bottom' } : conclusion)
 }
 
+function random(below: (n: number) => number, predicates: Record<string, number>, names: string[], identity: boolean): Request {
+  const term = (bound: string[]): Term => {
+    const pool = [...bound, ...bound, ...names]
+    const name = pool[below(pool.length)]!
+    return { op: names.includes(name) ? 'const' : 'var', name }
+  }
+  const make = (size: number, bound: string[]): Formula => {
+    if (size < 2 && names.length + bound.length) {
+      if (identity && !below(3)) return { op: 'eq', args: [term(bound), term(bound)] }
+      const [name, places] = Object.entries(predicates)[below(Object.keys(predicates).length)]!
+      return { op: 'pred', name, args: Array.from({ length: places }, () => term(bound)) }
+    }
+    const kind = below(8)
+    if (kind < 3 || size < 2) {
+      const name = ['x', 'y'][below(2)]!
+      return { op: below(2) ? 'forall' : 'exists', args: [{ op: 'var', name }, make(size - 1, [...bound, name])] }
+    }
+    if (kind < 4) return { op: 'not', args: [make(size - 1, bound)] }
+    const left = 1 + below(size - 1)
+    return { op: (['and', 'or', 'imp', 'iff'] as const)[below(4)]!, args: [make(left, bound), make(size - left, bound)] }
+  }
+  return argument(Array.from({ length: 1 + below(3) }, () => make(1 + below(6), [])), make(1 + below(6), []))
+}
+
 /** Random arguments from the given letters; `check` gets each with its answer. */
 function sample(total: number, predicates: Record<string, number>, names: string[], identity: boolean, check: (x: Request, r: Response) => void) {
   const slow: number[] = []
   for (let seed = 0; seed < total; seed++) {
-    const below = mulberry32(seed)
-    const term = (bound: string[]): Term => {
-      const pool = [...bound, ...bound, ...names]
-      const name = pool[below(pool.length)]!
-      return { op: names.includes(name) ? 'const' : 'var', name }
-    }
-    const make = (size: number, bound: string[]): Formula => {
-      if (size < 2) {
-        if (identity && !below(3)) return { op: 'eq', args: [term(bound), term(bound)] }
-        const [name, places] = Object.entries(predicates)[below(Object.keys(predicates).length)]!
-        return { op: 'pred', name, args: Array.from({ length: places }, () => term(bound)) }
-      }
-      const kind = below(8)
-      if (kind < 3) {
-        const name = ['x', 'y'][below(2)]!
-        return { op: below(2) ? 'forall' : 'exists', args: [{ op: 'var', name }, make(size - 1, [...bound, name])] }
-      }
-      if (kind < 4) return { op: 'not', args: [make(size - 1, bound)] }
-      const left = 1 + below(size - 1)
-      return { op: (['and', 'or', 'imp', 'iff'] as const)[below(4)]!, args: [make(left, bound), make(size - left, bound)] }
-    }
-    const request = argument(Array.from({ length: 1 + below(3) }, () => make(1 + below(6), [])), make(1 + below(6), []))
+    const request = random(mulberry32(seed), predicates, names, identity)
     const start = performance.now()
     const result = solve(request)
     slow.push(performance.now() - start)
@@ -343,6 +349,50 @@ test('never contradicts small worlds on random arguments about relations', () =>
   expect(times[15]).toBeLessThan(500)
 }, 120_000)
 
+test('claims that hold in some world hold in one of as many things as are said to be enough', () => {
+  const seen = { few: 0, unknown: 0, larger: 0 }
+  for (const [predicates, names, size, total] of [
+    [{ F: 1, G: 1 }, ['a'], 5, 1500],
+    [{ F: 1, R: 2 }, ['a'], 3, 1500],
+    [{ R: 2 }, [], 4, 300],
+  ] as [Record<string, number>, string[], number, number][])
+    for (let seed = 0; seed < total; seed++) {
+      const { premises, conclusion } = random(mulberry32(seed), predicates, names, true)
+      const tools = interner()
+      const nodes = [...premises.map((p) => p.formula), conclusion]
+      for (const f of nodes) nodes.push(...parts(f))
+      const { shared } = tools.share(nodes)
+      const claims = [...premises.map((p) => shared.get(p.formula)!), tools.not(shared.get(conclusion)!)]
+      const bound = enough(claims, names)
+      if (bound === undefined) seen.unknown++
+      if (bound === undefined || bound >= size) continue
+      seen.few++
+      const holds = (w: World) => claims.every((f) => truth(f, w))
+      const least = Array.from({ length: size }, (_, i) => i + 1).find((n) => some(worlds(n, predicates, names), holds))
+      if (least! > 1) seen.larger++
+      if (least) expect(least, `seed ${seed}: ${claims.map(text).join(' ; ')}`).toBeLessThanOrEqual(bound)
+    }
+  expect(Math.min(seen.few, seen.unknown)).toBeGreaterThan(200)
+  expect(seen.larger).toBeGreaterThan(50)
+}, 60_000)
+
+test('no derivation of what does not follow', () => {
+  const seen = { derived: 0, not: 0 }
+  for (const [id, gluts] of [[logic.id, false], ['k3-first-order', false], ['lp-first-order', true]] as const)
+    for (let seed = 0; seed < 1000; seed++) {
+      const request = { ...random(mulberry32(seed), { F: 1, R: 2 }, ['a', 'b'], true), logic: id }
+      const nodes = [...request.premises.map((p) => p.formula), request.conclusion]
+      for (const f of nodes) nodes.push(...parts(f))
+      const tools = interner()
+      const { shared } = tools.share(nodes)
+      const premises = request.premises.map((p) => ({ ...p, formula: shared.get(p.formula)! }))
+      const proof = derive(premises, shared.get(request.conclusion), performance.now() + 100, tools, ['a', 'b'], gluts)
+      seen[proof ? 'derived' : 'not']++
+      if (proof) expect(solve(request).status, `${id} ${seed}`).toBe('valid')
+    }
+  expect(Math.min(seen.derived, seen.not)).toBeGreaterThan(300)
+}, 60_000)
+
 test('the clause solver agrees with trying everything', () => {
   for (let seed = 0; seed < 3000; seed++) {
     const below = mulberry32(seed)
@@ -375,6 +425,8 @@ test.each<[string, string, string?]>([
   ['drinker', '∴ ∃x(Dx → ∀yDy)'],
   ['barber', '∃x∀y(Sxy ↔ ¬Syy) ∴ ⊥'],
   ['transitive and irreflexive', '∀x∀y∀z(Rxy ∧ Ryz → Rxz), ∀x¬Rxx ∴ ∀x∀y(Rxy → ¬Ryx)'],
+  ['a derivation that tableaux miss', '∀x∃yFxy, ∀x∃yGxy, ∀x∀y(Fxy ∨ Gxy → ∀z(Fyz ∨ Gyz → Hxz)) ∴ ∀x∃yHxy', 'universal-generalization'],
+  ['one of each', 'Fa, Gb, Hc, Id, Je ∴ ∃v∃w∃x∃y∃z(Fv ∧ Gw ∧ Hx ∧ Iy ∧ Jz)', 'existential-generalization'],
 ])('%s follows', (_, x, rule) => {
   const result = ask(x)
   expect(result.status).toBe('valid')
@@ -388,6 +440,10 @@ test.each<[string, string, Response['warnings']?]>([
   ['Darapti', `${all('M', 'P')}, ${all('M', 'S')} ∴ ∃x(Sx ∧ Px)`, ['existential-import']],
   ['undistributed middle', `${all('A', 'B')}, Bs ∴ As`, ['affirming-consequent']],
   ['three things', '∃x∃y ¬x=y ∴ ∃x∃y∃z(¬x=y ∧ ¬y=z ∧ ¬x=z)'],
+  ['a conditional about something', '∃x(Fx → Gx), Ga ∴ Fa'],
+  ['another', '∃x(Fx → Gx), ¬Fa ∴ ¬Ga'],
+  ['alternatives for something', '∃x(Fx ∨ Gx), Fa ∴ ¬Ga'],
+  ['a condition about nothing in particular', '∀x(p → Fx) ∴ ∃xFx'],
 ])('%s does not follow', (_, x, warnings = []) => expect(ask(x)).toMatchObject({ status: 'invalid', warnings }))
 
 test('shows a countermodel', () => {
@@ -404,6 +460,26 @@ test('admits what it cannot decide', () => {
   expect(ask(endless, { ...LIMITS, ms: 200 })).toMatchObject({ status: 'unknown', warnings: ['limit-time'] })
   expect(performance.now() - start).toBeLessThan(400)
 })
+
+test('as many things as are named are enough if nothing else is said to exist', () => {
+  const line = '∀x∀y∀z∀v(Px ∧ Py ∧ ¬x=y ∧ Lz ∧ Lv ∧ Ixz ∧ Iyz ∧ Ixv ∧ Iyv → z=v), La, Lb, ¬a=b, Pc, Pd, Ica, Icb, Ida'
+  expect(ask(`${line}, Idb ∴ c = d`)).toMatchObject({ status: 'valid', warnings: [] })
+  expect(ask(`${line} ∴ c = d`).status).toBe('invalid')
+})
+
+test('ends in time however deep quantifiers are nested', () => {
+  const some = (n: number) => Array.from({ length: n }, (_, i) => `∃x${i}`).join('')
+  const different = Array.from({ length: 36 }, (_, i) => [Math.floor(i / 6), i % 6 + 3]).filter(([a, b]) => a! < b!).map(([a, b]) => `¬x${a} = x${b}`).join(' ∧ ')
+  for (const text of [
+    '∀v∀w∀x∀y∀z(Rvwx ∧ Rxyz → Rvwz), ∀x∃y∃zRxyz, ∀x∀y¬Rxyx ∴ ⊥',
+    `Fa, Fb, Fc, Fd, Fe, Ff, Gabcdefa ∴ ${some(7)}G(x0, x1, x2, x3, x4, x5, x6)`,
+    `${some(9)}(${different}) ∴ ⊥`,
+  ]) {
+    const start = performance.now()
+    expect(ask(text, { ...LIMITS, ms: 500 }).status).not.toBe('error')
+    expect(performance.now() - start, text).toBeLessThan(900)
+  }
+}, 20_000)
 
 test('refuses open formulas, changing places and predicates in propositional logic', () => {
   const bad = { status: 'error', error: 'bad-request' }

@@ -12,19 +12,23 @@ type Places = Record<string, number>
 
 const CLAUSES = 200_000
 
-/** Calls `work` once for each formula and each choice of things for its free variables. */
-function remember<T>(work: (f: Formula, at: Places) => T) {
+/** Calls `work` once for each formula and each choice of things for its free variables; throws 'timeout' if that takes too long. */
+function remember<T>(work: (f: Formula, at: Places) => T, deadline = Infinity) {
   const known = new Map<Formula, Map<string, T>>()
+  let count = 0
   return (f: Formula, at: Places = {}): T => {
     let values = known.get(f)
     if (!values) known.set(f, (values = new Map()))
     const key = free(f).map((v) => at[v]).join()
-    if (!values.has(key)) values.set(key, work(f, at))
+    if (!values.has(key)) {
+      if (++count % 1024 === 0 && performance.now() > deadline) throw 'timeout'
+      values.set(key, work(f, at))
+    }
     return values.get(key)!
   }
 }
 
-export function evaluator({ size, constants, facts }: World) {
+export function evaluator({ size, constants, facts }: World, deadline?: number) {
   const thing = (t: Term, at: Places) => (t.op === 'var' ? at[t.name] : constants[t.name])!
   const value = remember((f, at): boolean => {
     switch (f.op) {
@@ -58,7 +62,7 @@ export function evaluator({ size, constants, facts }: World) {
       case 'diamond':
         throw new Error(f.op)
     }
-  })
+  }, deadline)
   return value as (f: Formula) => boolean
 }
 
@@ -152,8 +156,11 @@ export function translator({ make, not }: Pick<Interner, 'make' | 'not'>, middle
   return say
 }
 
-/** A world of exactly `size` things where all `truths` hold, or why none was found: null means there is none. */
-export function findWorld(truths: Formula[], constants: string[], size: number, deadline: number): World | null | 'timeout' | 'large' {
+/**
+ * A world of exactly `size` things where all `truths` hold, or why none was found: null means there is none.
+ * Writing out the quantifiers may go on until `end`, as beginning again would cost more.
+ */
+export function findWorld(truths: Formula[], constants: string[], size: number, deadline: number, end = deadline): World | null | 'timeout' | 'large' {
   let count = 1
   const YES = 1
   const clauses = [[YES]]
@@ -228,7 +235,7 @@ export function findWorld(truths: Formula[], constants: string[], size: number, 
     }
     const [a, b] = parts(f).map((p) => ground(p, at)) as [number, number]
     return { not: () => -a, and: () => all([a, b]), or: () => any([a, b]), imp: () => any([-a, b]), iff: () => same(a, b) }[f.op]()
-  })
+  }, end)
 
   try {
     // Every name stands for one thing. Things are alike, so each name takes at most the first unnamed one.
@@ -258,45 +265,86 @@ export function findWorld(truths: Formula[], constants: string[], size: number, 
 }
 
 /**
- * If only one-place predicates (and identity) occur: a number of things such that whatever holds in some world
- * holds in one of at most that size. `values`: how many truth values there are.
+ * A number of things such that `claims`, if they hold in any world, hold in one of at most that size; undefined if none
+ * is known. The smaller of two:
+ * - If only one-place predicates (and identity) occur: enough things of each kind.
+ * - If nothing is said to exist for each thing: the constants and one witness for each ∃. Such claims still hold when
+ *   all other things are taken away, because what holds of everything holds of everything that is left.
  */
-export function enough(distinct: Formula[], constants: string[], values: number): number | undefined {
-  const predicates = new Set<string>()
+export function enough(claims: Formula[], constants: string[]): number | undefined {
+  const all = new Set(claims)
+  for (const f of all) parts(f).forEach((g) => all.add(g))
+  // `F` and `F'` of a third truth value tell three kinds apart, not four.
+  let kinds = 1
   const variables = new Set<string>()
+  const predicates = new Set<string>()
   let identity = false
-  for (const f of distinct) {
-    if (f.op === 'pred') {
-      if (f.args.length > 1) return
+  for (const f of all) {
+    if (f.op === 'pred' && !predicates.has(f.name)) {
       predicates.add(f.name)
+      kinds *= f.args.length > 1 ? Infinity : f.name.endsWith("'") ? 1.5 : 2
     }
     if (f.op === 'eq') identity = true
     if (f.op === 'forall' || f.op === 'exists') variables.add(f.args[0].name)
   }
-  const kinds = values ** predicates.size
-  return identity ? variables.size * kinds + constants.length : kinds
+
+  const known = [new Map<Formula, number>(), new Map<Formula, number>()]
+  /** How many things show that a formula is true, or false, whatever else there is. */
+  const witnesses = (f: Formula, sign: boolean): number => {
+    const memo = known[Number(sign)]!
+    if (!memo.has(f)) memo.set(f, count(f, sign))
+    return memo.get(f)!
+  }
+  const count = (f: Formula, sign: boolean): number => {
+    if (f.op === 'forall' || f.op === 'exists') {
+      const inner = witnesses(f.args[1], sign)
+      return (f.op === 'exists') === sign ? inner + 1 : inner && Infinity
+    }
+    const [a, b] = parts(f) as [Formula, Formula]
+    switch (f.op) {
+      case 'not':
+        return witnesses(a, !sign)
+      case 'and':
+      case 'or':
+        return (f.op === 'and') === sign ? witnesses(a, sign) + witnesses(b, sign) : Math.max(witnesses(a, sign), witnesses(b, sign))
+      case 'imp':
+        return sign ? Math.max(witnesses(a, false), witnesses(b, true)) : witnesses(a, true) + witnesses(b, false)
+      case 'iff':
+        return Math.max(witnesses(a, true) + witnesses(b, sign), witnesses(a, false) + witnesses(b, !sign))
+      default:
+        return 0
+    }
+  }
+  const named = constants.length + claims.reduce((n, f) => n + witnesses(f, true), 0)
+  const bound = Math.min(Math.max(1, named), identity ? (variables.size && variables.size * kinds) + constants.length : kinds)
+  return bound < Infinity ? bound : undefined
 }
 
 /** More things than the ordered search would try. */
 const CROWD = 24
+/** Choices of things for nested quantifiers that one look at a world may take. */
+const CHOICES = 100_000
 
 /** Changes random worlds bit by bit so that more and more of `truths` hold (Monte Carlo): finds one by luck or not at all. */
 export function wander(truths: Formula[], constants: string[], quantified: boolean, deadline: number, random = Math.random): World | undefined {
   const below = (n: number) => Math.floor(random() * n)
   const claims: Formula[] = []
   const places = new Map<string, number>()
-  const collect = (f: Formula) => {
+  const depths = new Map<Formula, number>()
+  /** How deep quantifiers are nested. */
+  const collect = (f: Formula): number => {
     if (f.op === 'atom') places.set(f.name, 0)
     if (f.op === 'pred') places.set(f.name, f.args.length)
-    parts(f).forEach(collect)
+    if (!depths.has(f)) depths.set(f, Math.max(0, ...parts(f).map(collect)) + Number(f.op === 'forall' || f.op === 'exists'))
+    return depths.get(f)!
   }
   const split = (f: Formula): void => (f.op === 'and' ? f.args.forEach(split) : void claims.push(f))
   truths.forEach(split)
-  truths.forEach(collect)
+  const crowd = Math.min(CROWD, Math.floor(CHOICES ** (1 / Math.max(0, ...truths.map(collect)))))
   const names = [...places.keys()]
 
   while (performance.now() < deadline) {
-    const size = quantified ? 1 + below(CROWD) : 1
+    const size = quantified ? 1 + below(crowd) : 1
     let world: World = { size, constants: Object.fromEntries(constants.map((c) => [c, below(size)])), facts: new Set() }
     let missed = Infinity
     for (let idle = 0; idle < 400 && performance.now() < deadline; idle++) {
@@ -310,8 +358,14 @@ export function wander(truths: Formula[], constants: string[], quantified: boole
           if (!next.facts.delete(fact)) next.facts.add(fact)
         }
       }
-      const holds = evaluator(next)
-      const count = claims.filter((f) => !holds(f)).length
+      const holds = evaluator(next, deadline)
+      let count: number
+      try {
+        count = claims.filter((f) => !holds(f)).length
+      } catch (reason) {
+        if (reason === 'timeout') return
+        throw reason
+      }
       if (!count) return next
       if (count > missed) continue
       if (count < missed) idle = 0

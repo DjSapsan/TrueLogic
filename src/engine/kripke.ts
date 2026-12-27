@@ -360,14 +360,16 @@ function shrink(model: Model, frame: Frame, works: (model: Model) => boolean, de
     return without({ sees: more, facts }, i)
   }
   for (let i = model.facts.length - 1; i > 0; i--) {
-    for (let by = -1; by < model.facts.length; by++) {
-      if (performance.now() > deadline) return model
+    for (let by = -1; by < model.facts.length && performance.now() < deadline; by++) {
       const less = by === i ? undefined : by < 0 ? without(model, i) : joined(model, i, by)
       if (!less || !works(less)) continue
       model = less
       break
     }
   }
+  const reached = new Set([0])
+  for (const w of reached) model.sees[w]!.forEach((yes, v) => yes && reached.add(v))
+  for (let i = model.facts.length - 1; i > 0; i--) if (!reached.has(i)) model = without(model, i)
   return model
 }
 

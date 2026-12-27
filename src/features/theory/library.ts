@@ -1,4 +1,4 @@
-import { symbolsIn, type Formula, type Kind, type Label, type Names, type Request, type Response, type Solve } from '../../contract'
+import { LIMITS, parts, symbolsIn, type Formula, type Kind, type Label, type Names, type Request, type Response, type Solve } from '../../contract'
 import { createLibrary, type Item } from '../../library'
 
 export interface Theorem {
@@ -16,8 +16,10 @@ export interface Saved extends Item {
   labels?: Label[]
 }
 
+const key = (f: Formula) => JSON.stringify(f)
+
 const formulas = { type: 'array', items: { $ref: '#/$defs/formula' } }
-export const library = createLibrary<Saved>(
+const all = createLibrary<Saved>(
   'truelogic.theories',
   {
     logic: { type: 'string' },
@@ -36,6 +38,31 @@ export const library = createLibrary<Saved>(
   },
   { labels: { $ref: '#/$defs/labels' } },
 )
+
+function fits(formula: Formula): boolean {
+  let level = [formula]
+  for (let depth = 1, nodes = 1; level.length; depth++, nodes += level.length) {
+    if (depth > LIMITS.depth || nodes > LIMITS.nodes) return false
+    level = level.flatMap(parts)
+  }
+  return true
+}
+/** Without theorems that are too large to show or there twice. */
+const sound = (items: Saved[]) =>
+  items.map((item) => ({
+    ...item,
+    theorems: [...new Map(item.theorems.filter((o) => [o.formula, ...o.used].every(fits)).map((o) => [key(o.formula), o])).values()],
+  }))
+
+export const library: typeof all = {
+  ...all,
+  read: () => sound(all.read()),
+  update: (change) => all.update((items) => change(sound(items))),
+  unpack(json) {
+    const items = all.unpack(json)
+    return items?.every((i) => i.name.trim()) ? sound(items) : null
+  },
+}
 
 /** A theory as it is saved: with the names of its own symbols only, always in the same order. */
 export function theory(
@@ -73,8 +100,6 @@ export function needed({ premises }: Request, { status, warnings, needless }: Re
 
 /** `ok` with the axioms used now, `lost`, `clash` of the axioms, or `unknown`. */
 export type Check = { state: 'ok'; used: Formula[] } | { state: 'lost' | 'clash' | 'unknown' }
-
-const key = (f: Formula) => JSON.stringify(f)
 
 /** Saved theorems are never trusted: each is proven again, first from the axioms it used, then from all. */
 export async function recheck(theorem: Theorem, axioms: Formula[], logic: string, solve: Solve): Promise<Check> {

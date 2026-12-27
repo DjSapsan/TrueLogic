@@ -183,6 +183,9 @@ test.each(framed)('$id: random arguments agree with all small models, and every 
         seen.invalid++
         const model = reported(result.worlds!)
         if (model.sees.length > 2) seen.large++
+        let met = 1
+        for (const _ of model.sees) met = model.sees.reduce((all, set, w) => ((met >> w) & 1 ? all | set : all), met)
+        expect(met).toBe(2 ** model.sees.length - 1)
         expect(fits[frame](model.sees)).toBe(true)
         expect(!later || lasting(model)).toBe(true)
         expect(refutes(model, formulas, conclusion, later)).toBe(true)
@@ -282,6 +285,10 @@ test('one classical world is preferred, and worlds do not take the letters of th
   expect(solve(argument(logic, [read('w1 → p'), read('p')], read('w1'))).warnings).toEqual(['affirming-consequent'])
 })
 
+test('a countermodel has no world that the first one cannot reach', () => {
+  expect(solve(argument(modal, [read('p')], read('□□¬□p'))).worlds).toEqual({ frame: 'k', names: ['w1'], access: [[0, 0]], facts: [['p']] })
+})
+
 test('□ belongs to modal logic alone', () => {
   for (const { id, frame } of logics)
     expect(solve({ ...argument(modal, [], read('□p')), logic: id }).status).toBe(frame && frame !== 'intuitionistic' ? 'invalid' : 'error')
@@ -292,7 +299,7 @@ test('running out of time is unknown', () => {
   let hard = read('p')
   for (let i = 0; i < 14; i++) hard = { op: 'and', args: [{ op: 'and', args: [{ op: 'diamond', args: [{ op: 'and', args: [hard, { op: 'atom', name: `a${i}` }] }] }, { op: 'diamond', args: [{ op: 'and', args: [hard, { op: 'not', args: [{ op: 'atom', name: `a${i}` }] }] }] }] }, { op: 'top' }] }
   const start = performance.now()
-  const small = { ...LIMITS, ms: 60, nodes: 1e9 }
+  const small = { ...LIMITS, ms: 1, nodes: 1e9 }
   expect(solve(argument(modal, [hard], read('q')), small)).toMatchObject({ status: 'unknown', warnings: ['limit-time'] })
   expect(performance.now() - start).toBeLessThan(5000)
 })

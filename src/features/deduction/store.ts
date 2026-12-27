@@ -1,4 +1,4 @@
-import { matches, schema, type Formula, type Schema } from '../../contract'
+import { LIMITS, matches, schema, type Formula, type Schema } from '../../contract'
 import { createLibrary, type Item } from '../../library'
 import { fits, key, MAX_LINES, type Line, type OwnRule } from './check'
 
@@ -21,32 +21,30 @@ export const rules = createLibrary<StoredRule>('truelogic.rules', own)
 
 const KEY = 'truelogic.proofs'
 const MANY = 100
-const proofs: Schema = {
-  type: 'array',
-  maxItems: MANY,
-  items: {
-    type: 'object',
-    required: ['logic', 'premises', 'conclusion', 'lines'],
-    additionalProperties: false,
-    properties: {
-      logic: { type: 'string' },
-      premises: formulas(1000),
-      // a list, as there may be none
-      conclusion: formulas(1),
-      lines: {
-        type: 'array',
-        maxItems: MAX_LINES,
-        items: {
-          type: 'object',
-          required: ['formula', 'rule', 'from', 'depth'],
-          additionalProperties: false,
-          properties: {
-            formula,
-            rule: { type: 'string', maxLength: 40 },
-            from: { type: 'array', maxItems: 6, items: { type: 'number' } },
-            depth: { type: 'number' },
-            own: { type: 'object', required: ['name', 'premises', 'conclusion'], additionalProperties: false, properties: { name: { type: 'string', maxLength: 80 }, ...own } },
-          },
+/** Premises of an argument. */
+const PREMISES = 1000
+const proof: Schema = {
+  type: 'object',
+  required: ['logic', 'premises', 'conclusion', 'lines'],
+  additionalProperties: false,
+  properties: {
+    logic: { type: 'string' },
+    premises: formulas(PREMISES),
+    // a list, as there may be none
+    conclusion: formulas(1),
+    lines: {
+      type: 'array',
+      maxItems: MAX_LINES + PREMISES,
+      items: {
+        type: 'object',
+        required: ['formula', 'rule', 'from', 'depth'],
+        additionalProperties: false,
+        properties: {
+          formula,
+          rule: { type: 'string', maxLength: 40 },
+          from: { type: 'array', maxItems: 6, items: { type: 'number' } },
+          depth: { type: 'number' },
+          own: { type: 'object', required: ['name', 'premises', 'conclusion'], additionalProperties: false, properties: { name: { type: 'string', maxLength: 80 }, ...own } },
         },
       },
     },
@@ -55,13 +53,15 @@ const proofs: Schema = {
 
 const ofRule = (r: OwnRule) => [...r.premises, r.conclusion]
 
-/** Storage is untrusted: nothing unless it holds proofs. Whether their steps are right is checked when they are shown. */
+/** Storage is untrusted: only what is a proof is read. Whether their steps are right is checked when they are shown. */
 export function unpack(json: string | null): Saved[] {
-  if (!json || json.length > 5_000_000) return []
+  if (!json || json.length > LIMITS.saved) return []
   try {
-    const data = JSON.parse(json)
-    if (!matches(proofs, data, schema.$defs)) return []
-    return (data as (Omit<Saved, 'conclusion'> & { conclusion: Formula[] })[])
+    const data: unknown = JSON.parse(json)
+    if (!Array.isArray(data)) return []
+    return data
+      .slice(0, MANY)
+      .filter((p): p is Omit<Saved, 'conclusion'> & { conclusion: Formula[] } => matches(proof, p, schema.$defs))
       .filter((p) => [...p.premises, ...p.conclusion, ...p.lines.flatMap((l) => [l.formula, ...(l.own ? ofRule(l.own) : [])])].every(fits))
       .map((p) => ({ ...p, conclusion: p.conclusion[0] ?? null }))
   } catch {
@@ -85,7 +85,9 @@ export function read(): Saved[] {
 export function keep(proof: Saved): boolean {
   try {
     const others = read().filter((p) => about(p) !== about(proof))
-    localStorage.setItem(KEY, pack(proof.lines.some((l) => l.rule !== 'premise') ? [proof, ...others] : others))
+    const json = pack(proof.lines.some((l) => l.rule !== 'premise') ? [proof, ...others] : others)
+    if (json.length > LIMITS.saved) return false
+    localStorage.setItem(KEY, json)
     return true
   } catch {
     return false

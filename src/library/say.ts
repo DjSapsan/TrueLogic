@@ -10,7 +10,7 @@ interface Clause {
 
 /** Denies a verb phrase, where the language has a simple way to do so. */
 const deny: Record<Lang, (verb: string) => string | undefined> = {
-  en: (verb) => (/^(is|are|was|were|can|will|must)\b/.test(verb) ? verb.replace(/^\w+/, '$& not') : undefined),
+  en: (verb) => (/^(is|are|was|were|can|will)(?= |$)/.test(verb) ? verb.replace(/^\w+/, '$& not') : undefined),
   uk: (verb) => (verb.startsWith('— ') ? verb.replace('— ', '— не ') : `не ${verb}`),
 }
 
@@ -21,10 +21,13 @@ export function say(formula: Formula, names: Names): string {
   /** What a predicate says of its first argument; undefined if there are no words for a relation. */
   const phrase = (f: Predicate, form: 'is' | 'are' = 'is'): string | undefined => {
     const words = wording(names, 'pred', f.name, i18n.lang)
+    if (words.plural && f.args.length > 1) return // “is a man” and “men” fit one thing only
     const others = f.args.slice(1).map(term)
     const verb = words[form] ?? (form === 'is' && !others.length ? t('say.is', { name: words.name ?? f.name }) : undefined)
     return verb && others.reduce((text, o) => (text.includes('…') ? text.replace('…', () => o) : `${text} ${o}`), verb)
   }
+  /** Its words are in another language, so the rules of this one cannot deny them. */
+  const foreign = (f: Formula) => f.op === 'pred' && !!names.pred?.[f.name] && !names.pred[f.name]![i18n.lang]
   /** The phrase, if the predicate says something of the variable and nothing else of it. */
   const about = (f: Formula, x: string, form?: 'is' | 'are') =>
     f.op === 'pred' && f.args.filter((a) => a.name === x).length === 1 && f.args[0]!.name === x ? phrase(f, form) : undefined
@@ -36,7 +39,7 @@ export function say(formula: Formula, names: Names): string {
     const [{ name: x }, body] = f.args
     const whole = about(body, x)
     if (whole) {
-      if (denied) return f.op === 'exists' ? t('say.nothing', { b: whole }) : undefined
+      if (denied) return f.op === 'exists' && !foreign(body) ? t('say.nothing', { b: whole }) : undefined
       return t(f.op === 'forall' ? 'say.everything' : 'say.something', { b: whole })
     }
     if (body.op !== (f.op === 'forall' ? 'imp' : 'and')) return
@@ -45,7 +48,7 @@ export function say(formula: Formula, names: Names): string {
     const negative = second.op === 'not'
     const target = negative ? second.args[0] : second
     let [b, are] = [about(target, x), about(target, x, 'are')]
-    if (!a || !b) return
+    if (!a || !b || ((denied || negative) && foreign(target))) return
     const many = plural(first, x)
     // “no A are B” is said for both ∀x (A → ¬B) and ¬∃x (A ∧ B)
     if (f.op === 'forall' ? negative : denied && !negative) {
@@ -96,7 +99,7 @@ export function say(formula: Formula, names: Names): string {
         if (g.op === 'eq') return { text: t('say.not-eq', { a: term(g.args[0]), b: term(g.args[1]) }) }
         if (g.op === 'pred') {
           const verb = phrase(g)
-          const denied = verb && deny[i18n.lang](verb)
+          const denied = verb && !foreign(g) && deny[i18n.lang](verb)
           if (denied) return { text: `${term(g.args[0]!)} ${denied}` }
         }
         const text = g.op === 'forall' || g.op === 'exists' ? familiar(g, true) : undefined

@@ -5,7 +5,7 @@ export interface Item extends Named {
   argument: unknown
 }
 
-export const { pack, unpack, read, put, merge, update } = createLibrary<Item>('truelogic.library', { argument: { type: 'object' } })
+export const { pack, unpack, read, damaged, put, merge, update } = createLibrary<Item>('truelogic.library', { argument: { type: 'object' } })
 
 /** JSON as ASCII, so that base64 needs no byte conversion. */
 export const encode = (json: string) =>

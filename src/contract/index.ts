@@ -126,6 +126,8 @@ export const LIMITS = {
   depth: 50,
   /** Characters of one typed formula. */
   chars: 1000,
+  /** Characters of a saved argument, library or file. */
+  saved: 5_000_000,
   /** One evaluation. */
   ms: 2000,
   /** Atoms up to which a complete truth table decides. */
@@ -171,6 +173,10 @@ export interface ToolProps {
   blank: boolean
   /** Replaces the argument (undo brings the old one back); false if the text is not a saved argument. */
   load(argument: string): boolean
+  /** The name of the saved argument that is open, or ''. */
+  opened: string
+  /** Says which one is open; belongs to the undo step before it. */
+  open(name: string): void
 }
 
 /** What a feature adds to the top right corner. */
@@ -190,19 +196,26 @@ export interface Theory {
 
 export interface PanelProps {
   logic: string
+  /** Of the argument, without a conclusion at odds with the premises. */
   symbols: { kind: Kind; symbol: string; places: number }[]
   names: Names
   /** `typing` names the field being typed in, so that a burst of typing is one undo step. */
   rename(names: Names, typing?: string): void
+  /** Goes up when the argument is cleared or another one is loaded. */
+  started: number
+  /** The name of the dictionary that is open, or ''. */
+  opened: string
+  /** Says which one is open; belongs to the undo step before it. */
+  open(name: string): void
   theory: Theory
-  /** Replaces the axioms; null removes them. */
-  adopt(theory: { name: string; logic: string; axioms: Formula[]; labels?: Label[]; names: Names } | null): void
+  /** Replaces the axioms; null removes them. False if the argument uses something that the theory's logic lacks. */
+  adopt(theory: { name: string; logic: string; axioms: Formula[]; labels?: Label[]; names: Names } | null): boolean
   nameTheory(name: string): void
   /** The finished premises, axioms first. */
   premises: { id: string; formula: Formula; axiom: boolean }[]
   /** Whether a premise is left out: not finished, or at odds with the others in its symbols. */
   unfinished: boolean
-  /** Null while unfinished. */
+  /** Null while unfinished, or at odds with the premises in its symbols. */
   conclusion: Formula | null
   /** Adds premises and, if given, replaces the conclusion. */
   add(premises: Formula[], conclusion?: Formula): void
@@ -225,6 +238,8 @@ export interface PanelTab {
   kind: 'panel'
   id: 'dictionary' | 'explore' | 'induction' | 'deduction'
   order: number
+  /** Whether it has something to say about the argument; otherwise its tab is disabled. */
+  shows?(logic: string, response: Response | undefined): boolean
   /** A Svelte component taking PanelProps. */
   component: unknown
 }

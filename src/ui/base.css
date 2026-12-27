@@ -82,7 +82,11 @@ button:disabled {
 }
 button[aria-pressed='true'] {
   border-color: var(--accent);
-  color: var(--accent);
+}
+button[aria-pressed='true'],
+button[aria-expanded='true'] {
+  color: #fff !important;
+  -webkit-text-stroke: 0.5px currentColor;
 }
 @media (hover: hover) {
   button:not(:disabled, [aria-pressed='true']):hover,

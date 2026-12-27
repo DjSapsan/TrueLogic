@@ -48,6 +48,8 @@ const cases: [premises: string, conclusion: string, values: string, consequences
   ['∀x(Gx → Hx), ∀x(Hx → Mx)', '', '', ['∴ ∀x (G(x) → M(x))', '∴ ∀x (¬H(x) → ¬G(x))', '∴ ∀x (¬M(x) → ¬H(x))'], []],
   ['∀x(Gx → Hx)', '∀x(Gx → Mx)', '', ['∴ ∀x (¬H(x) → ¬G(x))'], ['∴ ∀x (G(x) → M(x)): ∀x (H(x) → M(x))']],
   ['∀x(Mx → Px), ∃x(Sx ∧ Mx)', '', '', ['∴ ∃x (M(x) ∧ P(x))', '∴ ∃x (P(x) ∧ S(x))', '∴ ∀x (¬P(x) → ¬M(x))'], []],
+  // a premise turned round is listed once, also if others entail it too
+  ['∀x(Hx → ¬Fx), ∀x(Fx → Gx), ∀x(Hx → ¬Gx)', '', '', ['∴ ∀x (F(x) → ¬H(x))', '∴ ∀x (¬G(x) → ¬F(x))', '∴ ∀x (G(x) → ¬H(x))'], []],
 ]
 test.each(cases)('%s ∴ %s', async (premises, conclusion, values, consequences, explained) => {
   const found = await findings(premises.split(', ').map(read), conclusion ? read(conclusion) : null)

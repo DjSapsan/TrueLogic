@@ -1,15 +1,10 @@
-<script module lang="ts">
-  /** The saved dictionary that is being edited; kept while other tabs are open. */
-  let opened = $state('')
-</script>
-
 <script lang="ts">
   import { wording, type Kind, type Names, type PanelProps, type Wording } from '../../contract'
   import { i18n, t } from '../../i18n/index.svelte'
   import Shelf from '../../library/Shelf.svelte'
   import { library, starter } from './library'
 
-  const { symbols, names, rename }: PanelProps = $props()
+  const { symbols, names, rename, opened, open }: PanelProps = $props()
 
   let items = $state.raw(library.read())
   const current = $derived(opened || (items.find((i) => JSON.stringify(i.names) === JSON.stringify(names))?.name ?? ''))
@@ -24,10 +19,12 @@
   const FORMS = ['is', 'plural', 'are'] as const
 
   function put(kind: Kind, symbol: string, form: keyof Wording, text: string) {
-    const { [form]: _, ...rest } = names[kind]?.[symbol]?.[i18n.lang] ?? {}
-    const words: Wording = text ? { ...rest, [form]: text } : rest
-    const without = <T,>(all: Record<string, T> | undefined, key: string) =>
-      Object.fromEntries(Object.entries(all ?? {}).filter(([k]) => k !== key))
+    const without = <T,>(all: Record<string, T> | undefined, ...keys: string[]) =>
+      Object.fromEntries(Object.entries(all ?? {}).filter(([k]) => !keys.includes(k)))
+    // “men” and “are men” have no field for a relation and would keep its verb from being used
+    const relation = form === 'is' && symbols.some((s) => s.kind === kind && s.symbol === symbol && s.places > 1)
+    const rest: Wording = without({ ...names[kind]?.[symbol]?.[i18n.lang] }, form, ...(relation ? ['plural', 'are'] : []))
+    const words = text ? { ...rest, [form]: text } : rest
     const languages = { ...without(names[kind]?.[symbol], i18n.lang), ...(Object.keys(words).length && { [i18n.lang]: words }) }
     const all = { ...without(names[kind], symbol), ...(Object.keys(languages).length && { [symbol]: languages }) }
     const next: Names = { ...without(names, kind), ...(Object.keys(all).length && { [kind]: all }) }
@@ -54,10 +51,10 @@
   {current}
   make={(name) => (Object.keys(names).length ? { name, at: Date.now(), names } : null)}
   open={(item) => {
-    opened = item?.name ?? ''
     rename(item?.names ?? {})
+    open(item?.name ?? '')
   }}
-  saved={(name) => (opened = name)}
+  saved={open}
   label={t('panel.dictionary')}
   info={t('dictionary.info')}
   file="truelogic-dictionaries.json"

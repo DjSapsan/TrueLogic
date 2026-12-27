@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import { fault, type Formula, type PanelProps } from '../../contract'
   import { t } from '../../i18n/index.svelte'
   import About from '../../library/About.svelte'
@@ -27,15 +28,20 @@
   )
   const { premises, conclusion: goal } = $derived((argument ? JSON.parse(argument) : { premises: [], conclusion: null }) as Argument)
   let ready = $state(false)
+  let picked = $state.raw<number[]>([])
   $effect.pre(() => {
     ready = !!argument
-    if (argument) shared.open(JSON.parse(argument))
+    if (!argument) return
+    untrack(() => {
+      const before = JSON.stringify(shared.lines)
+      shared.open(JSON.parse(argument))
+      if (JSON.stringify(shared.lines) !== before) picked = []
+    })
   })
 
   const { lines, depth } = $derived(shared)
   const checked = $derived<Checked[]>(terms ? check(lines, premises, terms) : [])
 
-  let picked = $state.raw<number[]>([])
   const chosen = $derived(picked.filter((n) => lines[n] && !checked[n]!.problem))
   const situation = $derived(terms && ready ? new Suggestions({ lines, checked, premises, goal, terms, own: shared.rules, depth, chosen }) : null)
 

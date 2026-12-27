@@ -177,6 +177,27 @@ test('more atoms than a table allows are left to the tableau, and too little tim
   expect(performance.now() - start).toBeLessThan(500)
 })
 
+test('the classical question is settled with many atoms too, and a classical countermodel comes first', () => {
+  const parity = (list: Formula[]) => list.reduce((a, b) => bin('iff', a, b))
+  for (const count of [12, 18]) {
+    const many = Array.from({ length: count }, (_, i) => atom(`a${i}`))
+    const [there, back] = [parity(many), parity(many.toReversed())]
+    expect(solve(argument(K3, [], bin('iff', there, back)))).toMatchObject({ status: 'invalid', warnings: ['classically-valid'] })
+    expect(solve(argument(LP, [there, not(back)], q))).toMatchObject({ status: 'invalid', warnings: ['classically-valid'] })
+    const { status, warnings, countermodel } = solve(argument(LP, [there, back], q))
+    expect([status, warnings]).toEqual(['invalid', []])
+    for (const v of Object.values(countermodel!)) expect(typeof v).toBe('boolean')
+  }
+})
+
+test('running out of time ends in time', () => {
+  const parity = (list: Formula[]) => list.reduce((a, b) => bin('iff', a, b))
+  const many = Array.from({ length: 24 }, (_, i) => atom(`a${i}`))
+  const start = performance.now()
+  expect(solve(argument(K3, [parity(many)], parity(many.toReversed())), { ...LIMITS, ms: 300 }).status).toBe('unknown')
+  expect(performance.now() - start).toBeLessThan(600)
+})
+
 test('there are no predicates', () => {
   const Fa: Formula = { op: 'pred', name: 'F', args: [{ op: 'const', name: 'a' }] }
   for (const logic of [K3, LP]) expect(solve(argument(logic, [], Fa))).toMatchObject({ status: 'error', error: 'bad-request' })

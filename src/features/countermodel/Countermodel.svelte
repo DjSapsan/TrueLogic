@@ -20,15 +20,21 @@
           ]
         : []),
       ...Object.entries(countermodel).map(([name, value]) => `${label('atom', name)}=${t(`${value}`)}`),
-    ].join(', ')
+    ]
   })
 </script>
 
-<p>{values}</p>
+<ul>
+  {#each values as value, i (i)}<li>{value}</li>{/each}
+</ul>
 
 <style>
-  p {
-    text-align: center;
+  ul {
+    width: fit-content;
+    max-width: 100%;
+    margin: 0 auto;
+    padding: 0;
+    list-style: none;
     overflow-wrap: anywhere;
   }
 </style>

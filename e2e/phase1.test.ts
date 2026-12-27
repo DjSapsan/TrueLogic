@@ -176,14 +176,41 @@ test('unfinished typing is kept and explained', async () => {
   expect(await page.locator('p.problem').innerText()).toBe('use Latin letters a–z')
 })
 
-test('damaged saved data gives an empty argument', async () => {
+test('damaged saved data gives an empty argument, and is put aside', async () => {
   for (const bad of ['{', '{"v":1,"rows":[]}', '{"v":1,"rows":[{"op":"atom","name":"<img src=x>"}]}', '['.repeat(1e5)]) {
     await page.evaluate((s) => {
       addEventListener('pagehide', () => localStorage.setItem('truelogic.argument', s))
     }, bad)
     await page.reload()
     await shows('[]')
+    expect(await page.evaluate(() => localStorage.getItem('truelogic.argument.damaged'))).toBe(bad)
   }
+})
+
+test('the app says when the argument cannot be stored', async () => {
+  const notice = page.getByText('browser storage is full or blocked')
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException('full', 'QuotaExceededError')
+    }
+  })
+  await type(NEW)
+  await type('Control+z')
+  await shows('[]')
+  expect(await notice.count()).toBe(0)
+  await type('p')
+  await expect.poll(() => notice.count()).toBe(1)
+})
+
+test('a formula that is too long is refused as a whole, not cut off', async () => {
+  const long = Array(50).fill('(p -> q & r1234567890)').join(' & ')
+  await type('q')
+  await at(0).fill(long)
+  await expect.poll(() => page.locator('.full').innerText()).toBe('too large')
+  await shows('[q]')
+  await type('1', 'Enter')
+  await shows('q1')
+  expect(await page.locator('.full').count()).toBe(0)
 })
 
 test('the language switch changes every text and is remembered', async () => {

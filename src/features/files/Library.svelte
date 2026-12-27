@@ -2,7 +2,7 @@
   import { onMount } from 'svelte'
   import { i18n, t } from '../../i18n/index.svelte'
   import { chosen, download } from '../../library'
-  import { merge, pack, unpack, update, type Item } from './library'
+  import { damaged, merge, pack, unpack, update, type Item } from './library'
 
   interface Props {
     items: Item[]
@@ -59,7 +59,7 @@
         {/if}
       </li>
     {:else}
-      <li class="dim">{t('files.none')}</li>
+      <li class="dim">{t(damaged() ? 'shelf.damaged' : 'files.none')}</li>
     {/each}
   </ul>
   {#if problem || failed}<p role="alert">{failed || problem}</p>{/if}

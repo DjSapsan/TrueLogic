@@ -1,5 +1,5 @@
-import { expect, test } from 'vitest'
-import type { Formula } from '../../contract'
+import { expect, test, vi } from 'vitest'
+import { LIMITS, type Formula } from '../../contract'
 import { logics } from '../../engine/logics'
 import { solve } from '../../engine/solve'
 import { syntax } from '../../syntax'
@@ -36,6 +36,27 @@ test('theories are checked when read', () => {
   expect(library.unpack(library.pack([labelled]))).toEqual([labelled])
   for (const bad of [{ axioms: ['p'] }, { names: { pred: { F: { en: { name: 1 } } } } }, { names: { other: {} } }, { theorems: [{ formula: read('p') }] }, { labels: [{ en: 1 }] }, { labels: ['All'] }])
     expect(library.unpack(library.pack([{ ...theory, ...bad } as unknown as Saved]))).toBeNull()
+})
+
+test('theorems that cannot be shown are left out, whether from a file or from storage', () => {
+  const deep = (levels: number) => Array.from({ length: levels - 1 }).reduce((f: Formula): Formula => ({ op: 'not', args: [f] }), read('p'))
+  const wide = (levels: number): Formula => (levels > 1 ? { op: 'and', args: [wide(levels - 1), wide(levels - 1)] } : read('p'))
+  const good = [read('q'), deep(LIMITS.depth), wide(9)].map((formula) => ({ formula, used: [] as Formula[] }))
+  const bad = [deep(LIMITS.depth + 1), deep(3000), wide(10), read('q')].map((formula) => ({ formula, used: [] as Formula[] }))
+  const saved: Saved = { name: 'T', at: 1, logic: logic.id, axioms: [read('p')], names: {}, theorems: [...good, ...bad, { formula: read('r'), used: [deep(LIMITS.depth + 1)] }] }
+  const json = library.pack([saved])
+  expect(library.unpack(json)).toEqual([{ ...saved, theorems: good }])
+  const stored = new Map([['truelogic.theories', json]])
+  vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value) })
+  expect(library.read()).toEqual([{ ...saved, theorems: good }])
+  expect(library.update((all) => all)).toEqual([{ ...saved, theorems: good }])
+  expect(stored.get('truelogic.theories')).toBe(library.pack([{ ...saved, theorems: good }]))
+  vi.unstubAllGlobals()
+})
+
+test('a theory without a name is not imported', () => {
+  const saved: Saved = { name: 'T', at: 1, logic: logic.id, axioms: [read('p')], names: {}, theorems: [] }
+  expect(library.unpack(library.pack([saved, { ...saved, name: ' ' }]))).toBeNull()
 })
 
 test('a theory keeps the names of its own symbols only, whatever their order', () => {

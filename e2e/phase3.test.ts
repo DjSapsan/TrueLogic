@@ -100,3 +100,18 @@ test('the logic is chosen, kept and undone with the argument', async () => {
   await says('✗ invalid')
   expect(await formulas()).toHaveLength(1)
 })
+
+test('an argument in another logic takes the place of one whose explanations are open', async () => {
+  await page.getByLabel('Logic').selectOption('classical-first-order')
+  await at(0).focus()
+  await type('F(a)', NEW, '∃x F(x)', 'Enter', 'Enter')
+  await expect.poll(() => verdict().innerText()).toBe('✗ invalid')
+  for (const name of ['steps', 'Venn diagram']) await page.getByRole('button', { name }).click()
+  await page.getByRole('button', { name: 'Load', exact: true }).click()
+  await page.getByRole('button', { name: 'Rain', exact: true }).click()
+  await expect.poll(() => verdict().innerText()).toBe('✓ valid')
+  await shows('r→w', '¬w', '¬r')
+  expect(await page.getByLabel('Logic').inputValue()).toBe('classical-propositional')
+  expect(await page.getByRole('region', { name: 'steps' }).innerText()).not.toContain('∃')
+  expect(await page.getByRole('region', { name: 'Venn diagram' }).count()).toBe(0)
+})

@@ -8,7 +8,7 @@
   import { Editor } from './editor.svelte'
   import Icon from './Icon.svelte'
   import Info from './Info.svelte'
-  import { get, isSlot, isTerm, pack, within, type Doc, type Draft } from './model'
+  import { get, isSlot, isTerm, pack, unpack, within, type Doc, type Draft } from './model'
   import Palette from './Palette.svelte'
   import { dragBlock, dragEdge, dragRow } from './pointer'
 
@@ -39,12 +39,28 @@
     }
   }
 
+  const OPENED = 'truelogic.opened'
+  const saved = store(() => localStorage.getItem(STORE))
   // svelte-ignore state_referenced_locally
-  const editor = new Editor(logics, syntax, store(() => localStorage.getItem(STORE)))
+  if (saved && !unpack(saved, logics))
+    store(() => {
+      localStorage.removeItem(STORE) // makes room for the copy
+      localStorage.setItem(`${STORE}.damaged`, saved)
+    })
+  // svelte-ignore state_referenced_locally
+  const editor = new Editor(logics, syntax, saved, store(() => localStorage.getItem(OPENED)))
   const argument = $derived(pack(editor))
+  let unsaved = $state(false)
   $effect(() => {
-    const saved = argument
-    store(() => localStorage.setItem(STORE, saved))
+    const [work, opened] = [argument, JSON.stringify(editor.opened)]
+    const done = store(() => {
+      // never the names of one argument next to another, wherever this stops
+      localStorage.removeItem(OPENED)
+      localStorage.setItem(STORE, work)
+      localStorage.setItem(OPENED, opened)
+      return 'done'
+    })
+    unsaved = !done
   })
 
   const NAMED = 'truelogic.named'
@@ -175,7 +191,10 @@
 
   function oninput(e: Event) {
     const path = pathOf(e)
-    if (path !== undefined) editor.type(path, (e.target as HTMLInputElement).value)
+    if (path === undefined) return
+    const input = e.target as HTMLInputElement
+    editor.type(path, input.value)
+    if (editor.full) input.value = get(editor.doc, path)?.text ?? '' // nothing is cut off silently
   }
 
   function onkeydown(e: KeyboardEvent) {
@@ -378,6 +397,9 @@
     theory={{ name: editor.theory, axioms: editor.finishedAxioms }}
     adopt={(theory) => editor.adopt(theory)}
     nameTheory={(name) => editor.nameTheory(name)}
+    started={editor.started}
+    opened={editor.opened.dictionary}
+    open={(name) => editor.setOpened('dictionary', name)}
     premises={editor.premises}
     unfinished={editor.unfinished}
     conclusion={editor.conclusion}
@@ -450,6 +472,8 @@
               if (loaded) editor.focus()
               return loaded
             }}
+            opened={editor.opened.file}
+            open={(name) => editor.setOpened('file', name)}
           />
         {/each}
         {@render toggle('panel', blocksOpen, () => (blocksOpen = !blocksOpen))}
@@ -457,6 +481,7 @@
     </header>
     <main>
       {#if editor.full}<p class="full" role="alert">{t('code.limit-nodes')}</p>{/if}
+      {#if unsaved && !editor.isBlank}<p class="full dim" role="status">{t('files.full')}</p>{/if}
       <div class="premises">
         <div class={['theory', count && 'boxed']} role="group" aria-label={t('theory')}>
           <div class="title">
@@ -559,8 +584,9 @@
       {#if tabs.length}
         <div class="tabs">
           <button aria-pressed={!panel} onclick={() => (tab = 'blocks')}>{t('blocks')}</button>
-          {#each tabs as { id } (id)}
-            <button aria-pressed={tab === id} onclick={() => (tab = id)}>{t(`panel.${id}`)}</button>
+          {#each tabs as item (item.id)}
+            {const id = $derived(item.id)}
+            <button aria-pressed={tab === id} disabled={item.kind === 'panel' && item.shows?.(editor.logic.id, response) === false} onclick={() => (tab = id)}>{t(`panel.${id}`)}</button>
           {/each}
         </div>
       {/if}
@@ -648,7 +674,6 @@
   }
   .tabs button[aria-pressed='true'] {
     border-bottom-color: var(--accent);
-    color: inherit;
   }
   .body {
     flex: 1;

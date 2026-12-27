@@ -175,10 +175,11 @@ export function support({ premises, conclusion, priors, others }: Question): Ans
     )
   }
 
-  const odds = atoms.map((name) => BigInt(priors[name] ?? 50))
+  // to a thousandth of a percent
+  const odds = atoms.map((name) => BigInt(Math.round((priors[name] ?? 50) * 1000)))
   /** Adds up the cases by how probable their statements are, last statement first as it is the highest bit. */
   const expected = (values: bigint[]) =>
-    odds.reduceRight((sums, p) => range(sums.length / 2).map((i) => (100n - p) * sums[i]! + p * sums[i + sums.length / 2]!), values)[0]!
+    odds.reduceRight((sums, p) => range(sums.length / 2).map((i) => (100_000n - p) * sums[i]! + p * sums[i + sums.length / 2]!), values)[0]!
   /** `weigh`: the measure of all states with these counts of named things and so many kinds that only others have. */
   const measure = (weigh: (counts: number[], extra: number) => bigint, total: bigint): Support => {
     const sums = range(cases).map(() => [0n, 0n, 0n] as [bigint, bigint, bigint])
@@ -188,7 +189,7 @@ export function support({ premises, conclusion, priors, others }: Question): Ans
         if (weight) hits.forEach((list, i) => list[extra]!.forEach((n, c) => n && (sums[c]![i]! += weight * BigInt(n))))
       }
     const [given, both, claim] = [0, 1, 2].map((i) => expected(sums.map((s) => s[i]!))) as [bigint, bigint, bigint]
-    total *= 100n ** BigInt(atoms.length)
+    total *= 100_000n ** BigInt(atoms.length)
     const change = both * total - given * claim
     return { before: ratio(claim, total), after: given ? ratio(both, given) : null, effect: change > 0n ? 1 : change < 0n ? -1 : 0 }
   }

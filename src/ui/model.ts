@@ -22,6 +22,12 @@ export interface Work {
   theory: string
 }
 
+/** Names of the saved argument and dictionary that are open. Kept beside the argument, not in it. */
+export interface Opened {
+  file: string
+  dictionary: string
+}
+
 /** A row id, then operand indexes: `r1/0/1`. */
 export type Path = string
 
@@ -249,7 +255,7 @@ export function pack({ doc, logic, names, defined, theory }: Work): string {
 
 /** Stored data is untrusted: anything malformed or oversized gives null. */
 export function unpack(json: string | null, logics: Logic[]): Work | null {
-  if (json && json.length > 1_000_000) return null
+  if (json && json.length > LIMITS.saved) return null
   try {
     const data = JSON.parse(json ?? '')
     const defined: unknown = data?.connectives ?? []
@@ -262,5 +268,19 @@ export function unpack(json: string | null, logics: Logic[]): Work | null {
     return logic && allows(logic, doc) ? { doc, logic, names, defined, theory: theory.name } : null
   } catch {
     return null
+  }
+}
+
+export const closed: Opened = { file: '', dictionary: '' }
+const name: Schema = { type: 'string', maxLength: 100 }
+const openedShape: Schema = { type: 'object', required: ['file', 'dictionary'], additionalProperties: false, properties: { file: name, dictionary: name } }
+
+/** Stored data is untrusted, and once was only a name. */
+export function unpackOpened(json: string | null): Opened {
+  try {
+    const data = JSON.parse(json ?? '')
+    return matches(openedShape, data) ? data : closed
+  } catch {
+    return closed
   }
 }

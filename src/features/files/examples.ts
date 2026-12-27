@@ -22,7 +22,13 @@ const drinks: Names = {
     c: { en: { name: 'Ann drinks coffee' }, uk: { name: 'Анна п’є каву' } },
   },
 }
-const ravens: Names = { pred: { B: { en: { name: 'Black', is: 'is a black raven' }, uk: { name: 'Чорний', is: '— чорний крук' } } } }
+const illness: Names = {
+  atom: {
+    d: { en: { name: 'Ann is ill' }, uk: { name: 'Анна хвора' } },
+    f: { en: { name: 'the test gives a false alarm' }, uk: { name: 'тест помилково позитивний' } },
+  },
+}
+const ravens: Names = { pred: { B: { en: { name: 'Black', is: 'is a black raven' }, uk: { name: 'Чорний', is: 'є чорним круком' } } } }
 
 const example = (name: Key, logic: string, names: Names, ...rows: string[]) => ({
   name,
@@ -33,6 +39,7 @@ const example = (name: Key, logic: string, names: Names, ...rows: string[]) => (
 export const examples = [
   example('example.socrates', 'first-order', socrates, '∀x (H(x) → M(x))', 'H(s)', 'M(s)'),
   example('example.ravens', 'first-order', ravens, 'B(a)', 'B(b)', 'B(c)', 'B(d)'),
+  example('example.test', 'propositional', illness, 'd ∨ f', 'd'),
   example('example.rain', 'propositional', rain, 'r → w', '¬w', '¬r'),
   example('note.affirming-consequent', 'propositional', rain, 'r → w', 'w', 'r'),
   example('note.denying-antecedent', 'propositional', rain, 'r → w', '¬r', '¬w'),

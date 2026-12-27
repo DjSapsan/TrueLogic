@@ -78,7 +78,11 @@ test('a countermodel with more things than the ordered search tries is found by 
   const same = (a: string, b: string): Formula => ({ op: 'eq', args: [{ op: 'const', name: a }, { op: 'const', name: b }] })
   const different = names.flatMap((a, i) => names.slice(i + 1).map((b) => not(same(a, b))))
   const linked: Formula = { op: 'pred', name: 'R', args: [{ op: 'const', name: 'a' }, { op: 'const', name: 'b' }] }
-  const result = solve(argument('classical-first-order', different, linked))
+  // without this, as many things as there are names are known to be enough
+  const [x, y] = [{ op: 'var', name: 'x' }, { op: 'var', name: 'y' }] as const
+  const serial: Formula = { op: 'forall', args: [x, { op: 'exists', args: [y, { op: 'pred', name: 'R', args: [x, y] }] }] }
+  expect(solve(argument('classical-first-order', different, linked))).toMatchObject({ status: 'invalid', warnings: [] })
+  const result = solve(argument('classical-first-order', [serial, ...different], linked))
   expect(result.status).toBe('invalid')
   expect(result.warnings).toContain('random-search')
   expect(new Set(Object.values(result.structure!.constants)).size).toBe(names.length)

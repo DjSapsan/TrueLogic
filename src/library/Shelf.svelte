@@ -44,7 +44,7 @@
     naming = false
     sure = ''
     overwrite = false
-    problem = ''
+    problem = library.damaged() ? t('shelf.damaged') : ''
   }
 
   function choose(item: T | null) {

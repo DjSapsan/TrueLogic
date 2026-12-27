@@ -19,6 +19,9 @@ const names: Names = {
     C: { en: { is: 'has a cause' } },
     L: { en: { is: 'loves', are: 'love' } },
     G: { en: { is: 'gives … to …' } },
+    D: { en: { is: 'must leave', are: 'must leave' } },
+    E: { en: { is: 'can’t swim' } },
+    K: { en: { name: 'Man', is: 'is a man', plural: 'men' }, uk: { name: 'Людина' } },
   },
 }
 beforeEach(() => {
@@ -37,7 +40,12 @@ test.each([
   ['Hs', 'Socrates is a man'],
   ['¬Hs', 'Socrates is not a man'],
   ['¬Cs', 'it is not the case that Socrates has a cause'],
+  ['¬Ds', 'it is not the case that Socrates must leave'],
+  ['∃x(Hx ∧ ¬Dx)', 'for some x, x is a man and (it is not the case that x must leave)'],
+  ['¬Es', 'it is not the case that Socrates can’t swim'],
   ['Lsp', 'Socrates loves Plato'],
+  ['Ksp', 'Man(Socrates, Plato)'],
+  ['¬Ksp', 'it is not the case that Man(Socrates, Plato)'],
   ['Gspa', 'Socrates gives Plato to a'],
   ['Rsa', 'R(Socrates, a)'],
   ['Fa', 'a is F'],
@@ -76,6 +84,19 @@ test('an argument becomes sentences; letters without a name stay small', () => {
   i18n.lang = 'uk'
   expect(sentences(socrates, read('Ms'), names, [])).toEqual(['Усі люди смертні.', 'Сократ є людиною.', 'Отже, Сократ є смертним.'])
   expect(say(read('¬Ms'), names)).toBe('Сократ не є смертним')
+})
+
+test('words of another language are not denied by the rules of this one', () => {
+  i18n.lang = 'uk'
+  for (const [text, words] of [
+    ['¬Cs', 'неправда, що Сократ has a cause'],
+    ['¬∃xCx', 'неправда, що щось has a cause'],
+    ['¬∃x(Hx ∧ Cx)', 'неправда, що щось, що є людиною, has a cause'],
+    ['∀x(Hx → ¬Cx)', 'для кожного x: якщо x є людиною, то неправда, що x has a cause'],
+    ['¬Ks', 'Сократ не є Людина'],
+    ['¬Fs', 'Сократ не є F'],
+  ])
+    expect(say(read(text!), names)).toBe(words)
 })
 
 test('names cannot inject other texts, and depth is no problem', () => {

@@ -40,6 +40,7 @@ export function matches(root: Schema, value: unknown, defs = root.$defs ?? {}): 
     }
     if (s.enum && !s.enum.includes(v)) return false
     if (s.type && s.type !== typeOf(v)) return false
+    if (v === Infinity || v === -Infinity) return false // 1e999 in JSON
     if (typeof v === 'string') {
       if (v.length > (s.maxLength ?? Infinity)) return false
       if (s.pattern && !new RegExp(s.pattern, 'u').test(v)) return false

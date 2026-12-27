@@ -1,9 +1,9 @@
 import { tick } from 'svelte'
-import { fault, parts, type Formula, type Kind, type Label, type Logic, type Names, type ParseCode, type ParseResult, type Syntax, wording } from '../contract'
+import { fault, LIMITS, parts, type Formula, type Kind, type Label, type Logic, type Names, type ParseCode, type ParseResult, type Syntax, wording } from '../contract'
 import { i18n } from '../i18n/index.svelte'
 import { defines, language, unfold, usable, type Definition } from './define'
 import * as m from './model'
-import type { Doc, Draft, Parse, Path, Side, Work } from './model'
+import type { Doc, Draft, Opened, Parse, Path, Side, Work } from './model'
 
 export type Over = { path: Path; side: Side } | { row: number; axiom: boolean } | 'new' | 'axiom' | 'out' | null
 
@@ -16,12 +16,16 @@ export interface Drag {
   over: Over
 }
 
-interface Snapshot extends Work {
+interface State extends Work {
+  opened: Opened
+}
+interface Snapshot extends State {
   selected: Path
 }
 
 const BURST = 1000
 const HISTORY = 500
+const KINDS: Kind[] = ['atom', 'const', 'pred']
 const LETTERS = { atom: [...'pqrstuvw'], const: [...'abc'], var: [...'xyz'] }
 const PREDICATES: [string, number][] = [['F', 1], ['G', 1], ['H', 1], ['R', 2]]
 
@@ -31,6 +35,9 @@ export class Editor {
   names = $state.raw<Names>({})
   defined = $state.raw<Definition[]>([])
   theory = $state('')
+  opened = $state.raw<Opened>(m.closed)
+  /** Goes up when the argument is cleared or another one is loaded. */
+  started = $state(0)
   selected = $state<Path>('')
   /** Where typing was left unfinished, so its problem is worth showing. */
   flagged = $state<Path>('')
@@ -43,14 +50,20 @@ export class Editor {
   named = $state(false)
   #past = $state.raw<Snapshot[]>([])
   #future = $state.raw<Snapshot[]>([])
+  /** What could be redone before the latest undo step. */
+  #dropped: Snapshot[] = []
+  /** The formula on which □ or ◇ may be typed, as two characters. */
+  #operand = ''
   #typing = { path: '', until: 0 }
 
   constructor(
     readonly logics: Logic[],
     readonly syntax: Syntax,
     saved: string | null = null,
+    opened: string | null = null,
   ) {
-    Object.assign(this, m.unpack(saved, logics) ?? { doc: m.blank(), logic: logics[0]!, defined: [] })
+    const work = m.unpack(saved, logics)
+    Object.assign(this, work ? { ...work, opened: m.unpackOpened(opened) } : { doc: m.blank(), logic: logics[0]!, defined: [] })
     this.commit()
     this.selected = this.doc.flatMap((r) => m.gaps(r.draft, r.id))[0] ?? this.doc.at(-1)!.id
   }
@@ -146,15 +159,22 @@ export class Editor {
     this.premises.length < this.doc.slice(0, -1).filter((r) => !m.isSlot(r.draft)).length || !!fault(this.premises.map((p) => p.formula)),
   )
 
-  conclusion = $derived(this.#formula(this.doc.at(-1)!.draft))
+  /** Null while unfinished, or when it does not make sense by itself or with the premises. */
+  conclusion = $derived.by(() => {
+    const conclusion = this.#formula(this.doc.at(-1)!.draft)
+    const premises = this.premises.map((p) => p.formula)
+    return conclusion && !fault([conclusion]) && fault([...premises, conclusion])?.at !== premises.length ? conclusion : null
+  })
 
   get isNamed() {
-    return this.symbols.some(({ kind, symbol }) => wording(this.names, kind, symbol, i18n.lang).name)
+    return KINDS.some((kind) => this.#used(kind).some(([symbol]) => wording(this.names, kind, symbol, i18n.lang).name))
   }
 
-  symbols = $derived(
-    (['atom', 'const', 'pred'] as Kind[]).flatMap((kind) => [...new Map(this.#used(kind))].map(([symbol, places]) => ({ kind, symbol, places }))),
-  )
+  /** Of a faulty conclusion only what the premises have too. */
+  symbols = $derived.by(() => {
+    const doc = this.conclusion || !this.#formula(this.doc.at(-1)!.draft) ? this.doc : this.doc.slice(0, -1)
+    return KINDS.flatMap((kind) => [...new Map(this.#used(kind, doc))].map(([symbol, places]) => ({ kind, symbol, places })))
+  })
   #known = $derived(new Set(this.symbols.map(({ kind, symbol }) => kind + symbol)))
 
   label = (kind: Kind, symbol: string) => (this.named && wording(this.names, kind, symbol, i18n.lang).name) || symbol
@@ -162,7 +182,9 @@ export class Editor {
   /** Formulas with names, whole sentences in quotes. Only symbols in the argument: others may be stand-ins from a proof. */
   print = (formula: Formula): string => {
     const label = (kind: Kind, symbol: string) => (this.#known.has(kind + symbol) ? this.label(kind, symbol) : symbol)
-    return this.syntax.print(this.named ? m.relabel(formula, label) : formula, this.logic)
+    // after a change of logic the last answer may still be shown
+    const logic = m.lacks(this.logic, formula) ? this.logics.find((l) => !m.lacks(l, formula))! : this.logic
+    return this.syntax.print(this.named ? m.relabel(formula, label) : formula, logic)
   }
 
   rename(names: Names, typing = '') {
@@ -173,8 +195,13 @@ export class Editor {
     this.#change({ theory })
   }
 
+  /** Says which saved item is open, within the present undo step. */
+  setOpened(kind: keyof Opened, name: string) {
+    this.opened = { ...this.opened, [kind]: name }
+  }
+
   /** Takes over a theory's axioms and names. Symbols of the premises and conclusion keep the names they have. */
-  adopt(theory: { name: string; logic: string; axioms: Formula[]; labels?: Label[]; names: Names } | null) {
+  adopt(theory: { name: string; logic: string; axioms: Formula[]; labels?: Label[]; names: Names } | null): boolean {
     const own = this.doc.filter((r) => !r.axiom)
     const doc = [...(theory?.axioms ?? []).map((f, i) => m.newRow(f, true, theory!.labels?.[i])), ...own]
     const names = { ...this.names }
@@ -185,8 +212,10 @@ export class Editor {
     }
     const wanted = this.logics.find((l) => l.id === theory?.logic)
     const logic = wanted && m.allows(wanted, doc) ? wanted : this.logic
+    if (!m.allows(logic, doc)) return false
     this.#change({ doc, names, logic, theory: theory?.name ?? '' }, m.nextGap(doc, doc.at(-1)!.id))
     this.unfolded = !!theory
+    return true
   }
 
   /** Adds premises, in place of empty ones and of `old` ones, and a conclusion if there is one. */
@@ -261,9 +290,11 @@ export class Editor {
   #settled = (doc: Doc, logic = this.language) => doc.map((r) => ({ ...r, draft: m.settle(r.draft, this.#parser(logic)) }))
 
   /** Every edit goes through here. A burst of `typing` in one field is one undo step. */
-  #change(next: Partial<Work>, select = this.selected, typing = '') {
-    const { logic, names, defined, theory } = { ...this.#here, ...next }
+  #change(next: Partial<State>, select = this.selected, typing = '') {
+    const { logic, names, defined, opened } = { ...this.#here, ...next }
     let doc = next.doc ?? this.doc
+    // the name goes with the last axiom
+    const theory = next.theory ?? (this.axioms.length && !doc.some((r) => r.axiom) ? '' : this.theory)
     if (typing !== select) doc = this.#settled(doc, language(logic, defined))
     if (!m.allows(logic, doc)) return
     this.full = !m.fits(doc.map((r) => r.draft), defined)
@@ -271,7 +302,10 @@ export class Editor {
     const moved = JSON.stringify(doc) !== JSON.stringify(this.doc)
     if (moved || logic !== this.logic || theory !== this.theory || defined !== this.defined || JSON.stringify(names) !== JSON.stringify(this.names)) {
       const burst = typing && this.#typing.path === typing && Date.now() < this.#typing.until
-      if (!burst) this.#past = [...this.#past, this.#here].slice(-HISTORY)
+      if (!burst) {
+        this.#past = [...this.#past, this.#here].slice(-HISTORY)
+        this.#dropped = this.#future
+      }
       this.#future = []
       // names must not make the argument look new: it would be evaluated again
       if (moved) this.doc = doc
@@ -279,6 +313,7 @@ export class Editor {
       this.defined = defined
       this.names = names
       this.theory = theory
+      this.opened = opened
     }
     this.#typing = { path: typing, until: Date.now() + BURST }
     this.selected = select
@@ -293,12 +328,22 @@ export class Editor {
     if (this.full) return
     this.doc = doc
     this.#typing.path = ''
+    this.#operand = ''
     const last = this.#past.at(-1)
-    if (last?.logic === this.logic && last.names === this.names && last.defined === defined && last.theory === this.theory && JSON.stringify(last.doc) === JSON.stringify(doc)) this.#past = this.#past.slice(0, -1)
+    if (last?.logic === this.logic && last.names === this.names && last.defined === defined && last.theory === this.theory && JSON.stringify(last.doc) === JSON.stringify(doc)) {
+      this.#past = this.#past.slice(0, -1)
+      this.#future = this.#dropped
+    }
     this.flagged = this.problem(this.selected) ? this.selected : ''
   }
 
   type(path: Path, text: string) {
+    if (text.length > LIMITS.chars) {
+      this.full = true
+      return
+    }
+    const sign = this.#operand && ['[]', '<>'].find((s) => text === this.#operand + s)
+    if (sign) text = sign + this.#operand
     this.#change({ doc: m.set(this.doc, path, { op: 'text', text }) }, path, path)
     this.flagged = ['letter', 'first-order', 'modal'].includes(this.problem(path)?.code ?? '') ? path : ''
   }
@@ -311,7 +356,7 @@ export class Editor {
       return
     }
     this.type(path, this.syntax.print(formula, this.language))
-    this.#typing.until = Infinity
+    if (!this.full) this.#typing.until = Infinity
   }
 
   /** On a block, a letter or bracket starts a new formula and a connective continues the old one. */
@@ -322,6 +367,7 @@ export class Editor {
     if (!formula) return
     const text = this.syntax.print(formula, this.language)
     const operand = parts(formula).length === 2 ? `(${text})` : text
+    if (key === '[' || key === '<') this.#operand = operand
     this.type(path, /[¬~!]/.test(key) || this.language.connectives.some((c) => c.symbol === key && c.arity === 1) ? key + operand : operand + key)
   }
 
@@ -424,13 +470,15 @@ export class Editor {
     const loaded = m.unpack(saved, this.logics)
     if (!loaded) return false
     const doc = this.#settled(loaded.doc, language(loaded.logic, loaded.defined))
-    this.#change({ ...loaded, doc }, doc.flatMap((r) => m.gaps(r.draft, r.id))[0] ?? doc.at(-1)!.id)
+    this.#change({ ...loaded, doc, opened: m.closed }, doc.flatMap((r) => m.gaps(r.draft, r.id))[0] ?? doc.at(-1)!.id)
+    if (!this.full) this.started++
     return !this.full
   }
 
   clear() {
     const doc = m.blank()
-    this.#change({ doc, names: {}, defined: [], theory: '' }, doc[0]!.id)
+    this.#change({ doc, names: {}, defined: [], theory: '', opened: m.closed }, doc[0]!.id)
+    this.started++
   }
 
   undo() {
@@ -442,8 +490,8 @@ export class Editor {
   }
 
   get #here(): Snapshot {
-    const { doc, logic, names, defined, theory, selected } = this
-    return { doc, logic, names, defined, theory, selected }
+    const { doc, logic, names, defined, theory, opened, selected } = this
+    return { doc, logic, names, defined, theory, opened, selected }
   }
 
   #travel(to: Snapshot | undefined, direction: 1 | -1) {
@@ -456,11 +504,13 @@ export class Editor {
       this.#future = this.#future.slice(0, -1)
       this.#past = [...this.#past, here]
     }
+    this.#dropped = this.#future
     if (to.doc !== this.doc) this.doc = to.doc
     this.logic = to.logic
     this.defined = to.defined
     this.names = to.names
     this.theory = to.theory
+    this.opened = to.opened
     this.selected = to.selected
     if (this.#inAxioms()) this.unfolded = true
     this.#typing.path = ''

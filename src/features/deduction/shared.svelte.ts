@@ -6,12 +6,14 @@ import { about, keep, read, related, rules, type Argument, type StoredRule } fro
 /** Statements and connectives only. */
 export const schematic = ({ premises, conclusion }: OwnRule) => [...premises, conclusion].every((f: Formula) => fits(f) && !JSON.stringify(f).match(/"op":"(pred|eq|forall|exists)"/))
 
+const usable = (rules: StoredRule[]) => [...new Map(rules.filter(schematic).map((r) => [r.name, r])).values()]
+
 /** The proof being made; it outlives the panel, which closes when another tab is opened. */
 class Shared {
   lines = $state.raw<Line[]>([])
   /** How many subproofs are open after the last line. */
   depth = $state(0)
-  rules = $state.raw(rules.read().filter(schematic))
+  rules = $state.raw(usable(rules.read()))
   /** Something could not be stored. */
   failed = $state(false)
   #past = $state.raw<{ lines: Line[]; depth: number }[]>([])
@@ -21,7 +23,10 @@ class Shared {
   open(argument: Argument) {
     const old = this.#argument
     this.#argument = argument
-    if (old && about(old) === about(argument)) return
+    if (old && about(old) === about(argument)) {
+      this.lines = align(this.lines, argument.premises)
+      return
+    }
     const all = read()
     const kept = all.find((p) => about(p) === about(argument))
     const lines = kept?.lines ?? (old && related(old, argument) ? this.lines : (all.find((p) => related(p, argument))?.lines ?? []))
@@ -69,7 +74,7 @@ class Shared {
   #change(how: (items: StoredRule[]) => StoredRule[]) {
     const next = rules.update(how)
     this.failed = !next
-    if (next) this.rules = next.filter(schematic)
+    if (next) this.rules = usable(next)
   }
   keepRule(rule: OwnRule) {
     this.#change((all) => rules.put(all, { ...rule, at: Date.now() }))

@@ -1,11 +1,11 @@
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { LIMITS, parts, type Formula } from '../../contract'
 import { logics } from '../../engine/logics'
 import { solve } from '../../engine/solve'
 import { syntax } from '../../syntax'
-import { check, key, proven, RULES, type Line, type OwnRule, type Rule } from './check'
+import { check, key, MAX_LINES, proven, RULES, type Line, type OwnRule, type Rule } from './check'
 import { align, remove } from './edit'
-import { about, pack, related, unpack, type Saved } from './store'
+import { about, keep, pack, read as stored, related, unpack, type Saved } from './store'
 import { Suggestions } from './suggest'
 
 const logic = logics.find((l) => l.firstOrder)!
@@ -41,6 +41,7 @@ const COMPLETE: [Rule, ...string[]][] = [
   ['not-elim', '0 p premise', '0 ¬p premise', '0 ⊥ not-elim 1,2'],
   ['iff-intro', '0 p → q premise', '0 q → p premise', '0 p ↔ q iff-intro 1,2'],
   ['iff-elim', '0 p ↔ q premise', '0 q → p iff-elim 1'],
+  ['top-intro', '0 ⊤ → p premise', '0 ⊤ top-intro', '0 p imp-elim 1,2'],
   ['ex-falso', '0 ⊥ premise', '0 r ex-falso 1'],
   ['double-negation', '1 ¬(p ∨ ¬p) assume', '2 p assume', '2 p ∨ ¬p or-intro 2', '2 ⊥ not-elim 3,1', '1 ¬p not-intro 2,4', '1 p ∨ ¬p or-intro 5', '1 ⊥ not-elim 6,1', '0 ¬¬(p ∨ ¬p) not-intro 1,7', '0 p ∨ ¬p double-negation 8'],
   ['modus-tollens', '0 p → q premise', '0 ¬q premise', '0 ¬p modus-tollens 1,2'],
@@ -75,6 +76,7 @@ test.each<[string, string, ...string[]]>([
   ['step', 'a line further down', '0 p and-elim 2', '0 p ∧ q and-elim 1'],
   ['step', 'a depth out of nowhere', '2 p assume'],
   ['step', 'a rule that does not exist', '0 p nonsense'],
+  ['step', 'anything but ⊤ from nothing', '0 p top-intro'],
   ['arbitrary', 'a name from a premise', '0 Fa premise', '0 ∀xFx forall-intro 1'],
   ['arbitrary', 'a name from an open assumption', '1 Fa assume', '1 ∀xFx forall-intro 1'],
   ['arbitrary', 'a name left in the formula', '0 ∀xRxx premise', '0 Raa forall-elim 1', '0 ∀xRxa forall-intro 2'],
@@ -140,10 +142,34 @@ test('stored proofs are read as untrusted', () => {
   let deep = read('p')
   for (let i = 0; i < LIMITS.depth; i++) deep = { op: 'not', args: [deep] }
   for (const bad of [{ lines: [{ ...lines[0], from: ['1'] }] }, { lines: [{ ...lines[0], more: 1 }] }, { premises: ['p'] }, { lines: [{ ...lines[0], formula: deep }] }])
-    expect(unpack(pack([{ ...saved, ...bad } as unknown as Saved]))).toEqual([])
+    expect(unpack(pack([{ ...saved, ...bad } as unknown as Saved, none]))).toEqual([none])
   for (const text of [null, '', '{', '{}', '[1]']) expect(unpack(text)).toEqual([])
   for (const line of [{ from: [-1] }, { from: [0.5] }, { from: [7] }, { rule: 'constructor' }, { depth: -1 }, { depth: 0.5 }, { rule: 'own' }])
     expect(check([lines[0]!, { ...lines[1]!, ...line } as Line], saved.premises, classical)[1]!.problem).toBe('step')
+})
+
+test('what is stored outlasts a long proof and other premises', async () => {
+  const storage = new Map<string, string>()
+  vi.stubGlobal('localStorage', { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => storage.set(k, v) })
+  const rule = { at: 1, ...own('x', 'p', 'p') }
+  storage.set('truelogic.rules', JSON.stringify({ v: 1, items: [rule, { ...rule, conclusion: read('q') }] }))
+  const { shared } = await import('./shared.svelte')
+  expect(shared.rules.map((r) => r.name)).toEqual(['x'])
+
+  const small: Saved = { logic: logic.id, premises: [read('q')], conclusion: null, lines: proof('0 q premise', '0 q ∧ q and-intro 1,1') }
+  const long = align([...proof('0 p premise'), ...Array.from({ length: MAX_LINES - 1 }, () => proof('0 p ∧ p and-intro 1,1')[0]!)], ['p', 'r'].map(read))
+  expect(long).toHaveLength(MAX_LINES + 1)
+  expect(keep(small) && keep({ ...small, premises: ['p', 'r'].map(read), lines: long })).toBe(true)
+  expect(stored().map((s) => s.lines.length)).toEqual([MAX_LINES + 1, 2])
+
+  const shown = (...premises: string[]) => {
+    shared.open({ logic: logic.id, premises: premises.map(read), conclusion: null })
+    return shared.lines.map((l) => print(l.formula))
+  }
+  expect(shown('q', 's')).toEqual(['q', 's', 'q ∧ q'])
+  expect(shown('s', 'q')).toEqual(['s', 'q', 'q ∧ q'])
+  expect(shown('s', 'q', 's')).toEqual(['s', 'q', 's', 'q ∧ q'])
+  vi.unstubAllGlobals()
 })
 
 test('a proof follows the edits of its argument, not another argument', () => {
@@ -201,7 +227,7 @@ test.each(CASES)('%s: whatever is accepted follows from what it depends on', (_,
     const pick = <T>(items: T[]) => items[below(items.length)]!
     const random = (depth: number, bound: string[] = []): Formula => {
       const term = () => (bound.length && below(3) ? pick(bound) : pick(['a', 'b']))
-      if (!depth || !below(5)) return read(terms.firstOrder && below(6) ? pick([`F(${term()})`, `G(${term()})`, `R(${term()}, ${term()})`, `${term()} = ${term()}`]) : pick(['p', 'q', 'r', 'p', 'q', '⊥']))
+      if (!depth || !below(5)) return read(terms.firstOrder && below(6) ? pick([`F(${term()})`, `G(${term()})`, `R(${term()}, ${term()})`, `${term()} = ${term()}`]) : pick(['p', 'q', 'r', 'p', 'q', '⊥', '⊤']))
       if (terms.firstOrder && !below(3)) {
         const name = 'xyz'[bound.length]!
         return { op: pick(['forall', 'exists'] as const), args: [{ op: 'var', name }, random(depth - 1, [...bound, name])] }
@@ -280,4 +306,16 @@ test('suggestions suffice for proofs by cases and by a witness', () => {
   expect(run(['∃x(Fx ∧ Gx)'], '∃xFx', [[1], 'Fa ∧ Ga'], [[2], 'Fa'], [[3], '∃xFx'], '∃xFx')).toEqual([])
   expect(run(['∀x(Fx → Gx)', '∀xFx'], '∀xGx', [[1], 'Fa → Ga'], [[2], 'Fa'], [[3, 4], 'Ga'], [[5], '∀xGx'])).toEqual([])
   expect(run([], 'p → p', 'p', 'p → p')).toEqual([])
+  // the chosen end of a subproof counts, also if it looks like what the rule starts from or others came after it
+  expect(run(['p ∨ q'], 'q ∨ p', 'p', [[2], 'q ∨ p'], 'q', [[4], 'q ∨ p'], [[5], 'q ∨ p'])).toEqual([])
+  expect(run(['∃x(Fx ∧ Gx)'], '∃xFx', 'Fa ∧ Ga', [[2], 'Fa'], [[3], '∃xFx'], [[2], 'Ga'], [[5], '∃xGx'], [[4, 6], '∃xFx ∧ ∃xGx'], [[4], '∃xFx'])).toEqual([])
+  expect(run(['⊤ → p'], 'p', '⊤', [[1, 2], 'p'])).toEqual([])
+})
+
+test('many quantifiers do not make too many suggestions', () => {
+  const names = 'xyzvw'.split('').flatMap((v) => [v, `${v}1`, `${v}2`])
+  const premises = [read(`${names.map((v) => `∀${v}`).join('')}${names.map((v) => `F(${v})`).reduce((all, f) => `(${all} ∧ ${f})`)}`), read('R(a, b)'), read('R(c, d)')]
+  const lines = align([], premises)
+  const { pool } = new Suggestions({ lines, checked: check(lines, premises, classical), premises, goal: premises[1]!, terms: classical, own: [], depth: 0, chosen: [] })
+  expect(pool).toHaveLength(60)
 })

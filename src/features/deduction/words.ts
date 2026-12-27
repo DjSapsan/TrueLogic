@@ -9,7 +9,7 @@ const SIGNS: Partial<Record<Rule, string>> = {
   'disjunctive-syllogism': 'DS',
   'eq-symmetry': '=',
 }
-const CONNECTIVES: Record<string, string> = { and: '∧', or: '∨', imp: '→', not: '¬', iff: '↔', forall: '∀', exists: '∃', eq: '=' }
+const CONNECTIVES: Record<string, string> = { and: '∧', or: '∨', imp: '→', not: '¬', iff: '↔', top: '⊤', forall: '∀', exists: '∃', eq: '=' }
 
 /** The short name of a rule, such as ∧I. */
 export function sign({ rule, own }: Line): string {

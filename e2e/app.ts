@@ -48,7 +48,7 @@ export const verdict = () => page.locator('output')
 export const countermodel = async () => {
   const button = page.getByRole('button', { name: /countermodel|контрмодель/ })
   if ((await button.getAttribute('aria-expanded')) === 'false') await button.click()
-  return page.getByRole('region', { name: /countermodel|контрмодель/ }).innerText()
+  return page.getByRole('region', { name: /countermodel|контрмодель/ }).innerText().then((s) => s.replace(/\n/g, ', '))
 }
 export const formulas = () => page.locator('.formula').evaluateAll((all) =>
   all.map((el) => {

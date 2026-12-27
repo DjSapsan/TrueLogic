@@ -5,7 +5,7 @@ import { library, theory, type Saved } from './library'
 class Shared {
   items = $state.raw(library.read())
 
-  find = (name: string) => this.items.find((i) => i.name === name)
+  find = (name: string) => this.items.find((i) => name && i.name === name)
 
   /** False if it cannot be stored. */
   change(how: (items: Saved[]) => Saved[]) {

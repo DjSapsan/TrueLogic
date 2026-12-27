@@ -168,12 +168,13 @@ export function derive(
     } else if (a && b) add(f.op === 'and' ? 'conjunction' : 'biconditional-introduction', f, a, b)
   }
 
-  while (!done && round < ROUNDS && performance.now() < deadline) {
+  const late = () => performance.now() > deadline
+  while (!done && round < ROUNDS && !late()) {
     const all = [...facts.values()]
     const aims = wanted.size
     round++
-    for (const x of all) use(x, all)
-    for (const f of [...wanted]) if (!free(f).length) build(f)
+    for (const x of all) if (!late()) use(x, all)
+    for (const f of [...wanted]) if (!late() && !free(f).length) build(f)
     if (facts.size === all.length && wanted.size === aims) break
   }
   if (!done) return

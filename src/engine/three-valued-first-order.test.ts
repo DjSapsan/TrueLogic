@@ -209,6 +209,7 @@ test.each<[string, k3: boolean, lp: boolean]>([
   ['¬∀xFx ∴ ∃x¬Fx', true, true],
   ['∀xFx ∴ ∃xFx', true, true],
   ['∃x∀yRxy ∴ ∀y∃xRxy', true, true],
+  ['∀x∃yFxy ; ∀x∃yGxy ; ∀x∀y(Fxy ∨ Gxy → ∀z(Fyz ∨ Gyz → Hxz)) ∴ ∀x∃yHxy', true, false],
 ])('%s', (text, k3, lp) => {
   const [before, after] = text.split('∴') as [string, string]
   for (const [logic, valid] of [[K3, k3], [LP, lp]] as const) {

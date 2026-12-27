@@ -4,12 +4,11 @@
   import { i18n, t } from '../../i18n/index.svelte'
   import { examples, key } from './examples'
   import { NAME } from '../../library'
-  import { decode, encode, put, read, update, type Item } from './library'
+  import { damaged, decode, encode, put, read, update, type Item } from './library'
   import Library from './Library.svelte'
 
-  const { argument, blank, load }: ToolProps = $props()
+  const { argument, blank, load, opened, open: mark }: ToolProps = $props()
 
-  const OPENED = 'truelogic.opened'
   const RECENT = 5
 
   let items = $state.raw(read())
@@ -20,7 +19,6 @@
   let problem = $state('')
   let done = $state('')
   let name = $state('')
-  let opened = $state(remembered())
   let corner: HTMLElement
   let field = $state<HTMLInputElement>()
 
@@ -29,28 +27,13 @@
   const code = $derived(encode(argument))
   const exists = $derived(items.some((i) => i.name === name.trim()))
   $effect(() => {
-    if (blank) opened = ''
+    if (blank && opened) mark('')
   })
-  $effect(() => {
-    try {
-      localStorage.setItem(OPENED, opened)
-    } catch {
-      // storage is blocked
-    }
-  })
-
-  function remembered() {
-    try {
-      return localStorage.getItem(OPENED) ?? ''
-    } catch {
-      return ''
-    }
-  }
 
   function toggle(which: 'load' | 'export') {
     menu = menu === which ? null : which
     part = null
-    problem = ''
+    problem = which === 'load' && damaged() ? t('shelf.damaged') : ''
     done = ''
     items = read()
     samples = !items.length
@@ -67,12 +50,18 @@
       problem = t('files.unreadable')
       return false
     }
-    opened = from
+    mark(from)
     menu = null
     library = false
     return true
   }
   const openItem = (item: Item) => open(JSON.stringify(item.argument), item.name)
+
+  function changed(next: Item[]) {
+    items = next
+    // a later item of that name is another one
+    if (opened && !next.some((i) => i.name === opened)) mark('')
+  }
 
   function save(as: string) {
     const item: Item = { name: as, at: Date.now(), argument: JSON.parse(argument) }
@@ -82,7 +71,7 @@
       return
     }
     items = next
-    opened = as
+    mark(as)
     finish(t('files.saved'))
   }
 
@@ -223,7 +212,7 @@
 </div>
 
 {#if library}
-  <Library {items} {problem} open={openItem} changed={(next) => (items = next)} close={() => (library = false)} />
+  <Library {items} {problem} open={openItem} {changed} close={() => (library = false)} />
 {/if}
 
 <style>

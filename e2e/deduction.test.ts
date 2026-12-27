@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { NEW, page, type } from './app'
+import { at, NEW, page, type } from './app'
 
 const flat = async (text: Promise<string>) => (await text).replace(/\s+/g, ' ').trim()
 const open = () => page.getByRole('button', { name: 'Proof', exact: true }).click()
@@ -56,6 +56,17 @@ test('subproofs: assume, end, and prove by cases; another argument has its own p
   await page.getByRole('button', { name: 'p assumption' }).click()
   await step('p → p conditional proof 1–1')
   await goal('✓ proven')
+})
+
+test('premises keep their names in a proof when they change places', async () => {
+  await type('q', NEW, 'p', 'Enter', 'q', 'Enter', 'Enter')
+  await open()
+  await line(1).click()
+  await lines('1 p P1', '2 q P2')
+  await at(0).click()
+  await type('Alt+ArrowDown')
+  await lines('1 q P1', '2 p P2')
+  await expect.poll(() => line(1).getAttribute('aria-pressed')).toBe('false')
 })
 
 test('an own rule is judged by the engine, and an invalid one never proves plainly', async () => {

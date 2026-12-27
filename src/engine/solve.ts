@@ -13,7 +13,7 @@ import {
 } from '../contract'
 import { derive } from './derive'
 import { fallacies } from './fallacies'
-import { interner, type Interner } from './intern'
+import { free, interner, type Interner } from './intern'
 import { solveByWorlds } from './kripke'
 import { logics } from './logics'
 import { enough, evaluator, findWorld, threeValuedEvaluator, translator, wander, type World } from './models'
@@ -69,21 +69,23 @@ const assume = (truths: Formula[], falsity?: Formula): Signed[] => [
 interface Ways {
   /** Says classically that `truths` are true and `falsity` is not. */
   claims(truths: Formula[], falsity?: Formula): Formula[]
-  /** So many things are enough. */
-  bound?: number
   calculus: Calculus
+  /** A statement may be both true and false. */
+  gluts?: boolean
 }
 
-/** Looks for a world and for a proof by turns, with ever more things and names. */
+/** Looks for a world and for a proof by turns, with ever more things and names; if neither comes soon, also tries a derivation. */
 function decide(truths: Formula[], falsity: Formula | undefined, ways: Ways, constants: string[], tools: Interner, deadline: number): World | 'closed' | 'timeout' {
   const signed = assume(truths, falsity)
   const claims = ways.claims(truths, falsity)
-  const { bound, calculus } = ways
+  const { calculus } = ways
+  const bound = enough(claims, constants)
   let [size, extra] = [1, 0]
   let [patience, effort] = [TURN, TURN]
+  let soon = performance.now() + 4 * TURN
   while (performance.now() < deadline && (size || extra >= 0)) {
     if (size) {
-      const world = findWorld(claims, constants, size, Math.min(deadline, performance.now() + patience))
+      const world = findWorld(claims, constants, size, Math.min(deadline, performance.now() + patience), deadline)
       if (world === 'timeout') patience *= 2
       else if (world === 'large') size = 0
       else if (world) return world
@@ -96,6 +98,12 @@ function decide(truths: Formula[], falsity: Formula | undefined, ways: Ways, con
       if (found === 'timeout') effort *= 2
       else if (found === 'short') extra++
       else extra = -1
+    }
+    const now = performance.now()
+    if (now > soon) {
+      soon = Infinity
+      const premises = truths.map((formula) => ({ id: '', formula }))
+      if (derive(premises, falsity, Math.min(deadline, now + 2 * TURN), tools, constants, ways.gluts)) return 'closed'
     }
   }
   return 'timeout'
@@ -136,15 +144,14 @@ export function solve(request: Request, limits = LIMITS): Response {
         : truthTable(distinct, atoms)
   const plain: Ways = {
     claims: (truths, falsity) => (falsity ? [...truths, tools.not(falsity)] : truths),
-    bound: enough(distinct, constants, 2),
     calculus: classical,
   }
   const translate = middle && translator(tools, middle)
   const ways: Ways = translate
     ? {
         claims: (truths, falsity) => [...truths.map((f) => translate(f)), ...(falsity ? [tools.not(translate(falsity))] : [])],
-        bound: enough(distinct, constants, 3),
         calculus: threeValued(tools, { gaps: middle === 'neither', gluts: middle === 'both' }),
+        gluts: middle === 'both',
       }
     : plain
   const { calculus } = ways
@@ -157,12 +164,12 @@ export function solve(request: Request, limits = LIMITS): Response {
     facts: new Set(atoms.flatMap((name, i) => (values[i] === true ? name : values[i] ? `${name}'` : []))),
   })
   /** Without quantifiers: a case where `truths` are true and `falsity` is not, null if there is none. */
-  const find = (truths: Formula[], falsity: Formula | undefined, until: number): World | null | undefined => {
-    if (table) {
-      const row = table.find(truths, falsity, until)
-      return typeof row === 'number' ? known(atoms.map((_, i) => table.value(row, i))) : row
+  const find = (truths: Formula[], falsity: Formula | undefined, until: number, rows = table, { claims } = ways): World | null | undefined => {
+    if (rows) {
+      const row = rows.find(truths, falsity, until)
+      return typeof row === 'number' ? known(atoms.map((_, i) => rows.value(row, i))) : row
     }
-    const found = findWorld(ways.claims(truths, falsity), [], 1, until)
+    const found = findWorld(claims(truths, falsity), [], 1, until)
     return typeof found === 'string' ? undefined : found
   }
   /** Whether the conclusion follows; without one, whether the premises clash. */
@@ -197,11 +204,11 @@ export function solve(request: Request, limits = LIMITS): Response {
     const now = performance.now()
     const patience = sure === undefined ? by(0.6) : Math.min(deadline, now + SECOND_OPINION)
     const assumed = assume(formulas(premises), conclusion)
-    const plainly = middle && search(assumed, now + (patience - now) / 2, tools, [], 0, threeValued(tools, {}))
-    classically = plainly === 'closed'
-    const found = Array.isArray(plainly) ? plainly : search(assumed, patience, tools, [], 0, calculus)
+    const plainly = middle && find(formulas(premises), conclusion, now + (patience - now) / 2, atoms.length > limits.exact ? undefined : truthTable(distinct, atoms), plain)
+    classically = plainly === null
+    const found = plainly ? [] : search(assumed, patience, tools, [], 0, calculus)
     if (sure !== undefined && found !== 'timeout' && (found === 'closed') !== (sure === null)) return broken()
-    if (typeof found !== 'string') world = known(valuation(found, atoms.map(atom), tools.not))
+    if (typeof found !== 'string') world = plainly || known(valuation(found, atoms.map(atom), tools.not))
     else if (sure) world = sure
     else if (found === 'timeout' && sure === undefined) settled = false
   }
@@ -237,7 +244,7 @@ export function solve(request: Request, limits = LIMITS): Response {
       f.op === 'forall' || f.op === 'exists' ? names.map((name) => tools.instance(f, name)) : []
     // Reading “all A are B” as also saying that there are A.
     const imports = formulas(premises).flatMap((f) =>
-      f.op === 'forall' && f.args[1].op === 'imp' ? [tools.make({ op: 'exists', args: [f.args[0], f.args[1].args[0]] })] : [],
+      f.op === 'forall' && f.args[1].op === 'imp' && free(f.args[1].args[0]).includes(f.args[0].name) ? [tools.make({ op: 'exists', args: [f.args[0], f.args[1].args[0]] })] : [],
     )
     const traditional = [...formulas(premises), ...imports]
     const predicates = sorted(distinct.flatMap((f) => (f.op === 'pred' ? f.name : [])))
@@ -268,7 +275,7 @@ export function solve(request: Request, limits = LIMITS): Response {
         ...(lucky ? (['random-search'] as const) : []),
         ...(classically ? (['classically-valid'] as const) : []),
         ...(imports.length && follows(traditional, conclusion) && follows(traditional) === false ? (['existential-import'] as const) : []),
-        ...fallacies(formulas(premises).flatMap((f) => [f, ...instances(f, constants)]), conclusion),
+        ...fallacies(formulas(premises).flatMap((f) => [f, ...(f.op === 'forall' ? instances(f, constants) : [])]), conclusion),
       ],
       proof: explain(value, premises, conclusion, (f) => instances(f, domain)),
       ...extras(),

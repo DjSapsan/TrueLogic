@@ -278,7 +278,7 @@ export async function explore({ logic, premises, conclusion, facts }: Question, 
     if (!rule) continue
     if (formula.op === 'imp') await link(rule.a, rule.b)
     const turned = rule.put(imp(opposite(rule.b), opposite(rule.a)))
-    if (formula.op === 'forall' && !said.has(key(turned))) links.set(key(turned), { given: [], formula: turned, from: [id] })
+    if (formula.op === 'forall' && ![...said, ...news.map((n) => key(n.formula))].includes(key(turned))) links.set(key(turned), { given: [], formula: turned, from: [id] })
   }
   report({ consequences: [...news, ...[...links.values()].sort((a, b) => b.from.length - a.from.length)] })
 

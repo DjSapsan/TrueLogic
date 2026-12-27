@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { ResultProps } from '../../contract'
   import { t } from '../../i18n/index.svelte'
-  import { arrange, arrows, curve } from './layout'
+  import { arrange, arrows, draw } from './layout'
 
   const { response, label }: ResultProps = $props()
   const id = $props.id()
@@ -22,14 +22,10 @@
       list,
     ),
   )
-  const paths = $derived(
-    list.map(([a, b]) => {
-      const [from, to] = [layout.boxes[a!]!, layout.boxes[b!]!]
-      const back = list.some(([c, d]) => c === b && d === a)
-      const straight = !back && layout.rows[b!]! - layout.rows[a!]! === 1
-      return curve(from, to, straight ? 0 : 26)
-    }),
-  )
+  const drawn = $derived(draw(layout.boxes, layout.rows, list))
+  /** Room for the arrows that go around. */
+  const left = $derived(Math.min(0, drawn.left - 8))
+  const width = $derived(Math.max(layout.width, drawn.right + 8) - left)
   const spoken = $derived(
     worlds.names
       .map((name, i) => {
@@ -40,13 +36,13 @@
   )
 </script>
 
-<svg viewBox="0 0 {layout.width} {layout.height}" width={layout.width} role="img" aria-label={spoken}>
+<svg viewBox="{left} 0 {width} {layout.height}" {width} role="img" aria-label={spoken}>
   <defs>
     <marker id="{id}-tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
       <path d="M 0 0 L 10 5 L 0 10 z" class="tip" />
     </marker>
   </defs>
-  {#each paths as d, i (i)}<path {d} class="arrow" marker-end="url(#{id}-tip)" />{/each}
+  {#each drawn.paths as d, i (i)}<path {d} class="arrow" marker-end="url(#{id}-tip)" />{/each}
   {#each layout.boxes as { x, y, width, height }, i (i)}
     <g data-world={worlds.names[i]}>
       <rect x={x - width / 2} y={y - height / 2} {width} {height} rx="12" class={[!i && 'first']} />
